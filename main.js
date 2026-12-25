@@ -1,4 +1,4 @@
-// main.js — Atmos Index
+// main.js — Atmos Holiday
 
 // ─── Sky palette ───────────────────────────────────────────────────────────────
 const SKY_KEYFRAMES = [
@@ -111,439 +111,352 @@ class Perlin {
   }
 }
 
-// ─── Cloud particle ────────────────────────────────────────────────────────────
-class CloudParticle {
-  constructor(x, y, opts) {
-    this.opts   = opts;
-    this.perlin = opts.perlin;
-    this.w      = opts.width;
-    this.h      = opts.height;
-    this.skyTop = opts.skyTop;
-    this.depth  = Math.random();
-    this._displayAlpha = 0;
-    this._spawn(x, y);
+// ─── Settings ──────────────────────────────────────────────────────────────────
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Preview only: ?hour=17.5 pins the sky to a time of day. Without it the sky
+// always follows the viewer's own clock.
+const PREVIEW_HOUR = (() => {
+  const raw = new URLSearchParams(location.search).get('hour');
+  const h = parseFloat(raw);
+  return h >= 0 && h < 24 ? h : null;
+})();
+
+function skyDate() {
+  const d = new Date();
+  if (PREVIEW_HOUR !== null) {
+    d.setHours(Math.floor(PREVIEW_HOUR), Math.floor((PREVIEW_HOUR % 1) * 60), 0, 0);
   }
+  return d;
+}
 
-  _spawn(x, y) {
-    const opts = this.opts;
-    const d    = this.depth;
-    this.x = x;
-    this.y = y;
-    this.size          = randRange(opts.sizeMin, opts.sizeMax) * (0.3 + 0.7 * d);
-    this._targetAlpha  = randRange(opts.alphaMin, opts.alphaMax) * (0.4 + 0.6 * d);
-    this.speedX        = randRange(opts.speedMin, opts.speedMax) * (0.2 + 0.8 * d);
-    this.noiseOffsetX  = Math.random() * 1000;
-    this.noiseOffsetY  = Math.random() * 1000;
-    this._displayAlpha = 0;
-    this._windVX       = 0;
-    this._windVY       = 0;
-    this._hueShift     = randRange(-8, 8);
-    this.homeX         = x;
-    this.homeY         = y;
+// The original site never clears the canvas. It fades it by TRAIL each frame, so
+// translucent layers build up. Snow needs a clean frame or it smears, so this
+// gives the opacity a layer of alpha `a` would have built up to.
+const TRAIL = 10 / 255;
+function settled(a) { return a <= 0 ? 0 : a / (a + TRAIL - a * TRAIL); }
 
-    // Fixed sub-puff offsets computed once per spawn for consistent cloud shape.
-    // Only generated for particles large enough to benefit.
-    const s = this.size;
-    this._puffs = s >= 6 ? [
-      { ox: randRange(-s * 0.55, s * 0.55), oy: randRange(-s * 0.40, s * 0.05), scale: randRange(0.52, 0.78) },
-      { ox: randRange(-s * 0.38, s * 0.38), oy: randRange(-s * 0.30, s * 0.10), scale: randRange(0.35, 0.58) },
-    ] : [];
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width  = Math.max(1, Math.ceil(w));
+  c.height = Math.max(1, Math.ceil(h));
+  return c;
+}
+
+// ─── Snowflakes ────────────────────────────────────────────────────────────────
+const FLAKE_TONES  = 4;
+const FLAKE_SPRITE = 32;
+
+// Snow is white, tinted by the hue of the light on the clouds at this hour:
+// warm at dusk, blue at night. Brightness is normalised so night snow still shows.
+function getSnowTones(sky) {
+  const tint = c => { const m = Math.max(...c, 1); return c.map(v => v / m * 255); };
+  const lit = tint(sky.cLight), shade = tint(sky.cShadow);
+  return Array.from({ length: FLAKE_TONES }, (_, i) => {
+    const k = i / (FLAKE_TONES - 1);
+    return lit.map((v, j) => Math.round(lerp(lerp(shade[j], v, k), 255, 0.45 + 0.30 * k)));
+  });
+}
+
+function paintFlakeSprite(canvas, [r, g, b]) {
+  const ctx = canvas.getContext('2d'), c = FLAKE_SPRITE / 2;
+  ctx.clearRect(0, 0, FLAKE_SPRITE, FLAKE_SPRITE);
+  const grad = ctx.createRadialGradient(c, c, 0, c, c, c);
+  grad.addColorStop(0,    `rgba(${r},${g},${b},1)`);
+  grad.addColorStop(0.35, `rgba(${r},${g},${b},0.85)`);
+  grad.addColorStop(0.70, `rgba(${r},${g},${b},0.28)`);
+  grad.addColorStop(1,    `rgba(${r},${g},${b},0)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, FLAKE_SPRITE, FLAKE_SPRITE);
+}
+
+class Snowflake {
+  constructor(w, h, perlin) {
+    this.w = w; this.h = h; this.perlin = perlin;
+    // Squaring favours small, distant flakes, with a few large ones up close.
+    this.depth = Math.pow(Math.random(), 1.6);
+    const d = this.depth;
+    this.size      = lerp(1.3, 4.6, d) * randRange(0.8, 1.2);
+    this.alpha     = lerp(0.45, 0.95, d) * randRange(0.8, 1);
+    this.fall      = lerp(0.35, 1.20, d) * randRange(0.85, 1.15);
+    this.drift     = randRange(0.10, 0.45) * (0.3 + 0.7 * d);
+    this.swayAmp   = randRange(3, 11) * (0.4 + 0.6 * d);
+    this.swayRate  = randRange(0.5, 1.2);
+    this.swayPhase = Math.random() * Math.PI * 2;
+    this.tone      = Math.floor(Math.random() * FLAKE_TONES);
+    this.noiseX    = Math.random() * 1000;
+    this.noiseY    = Math.random() * 1000;
+    this.x  = Math.random() * w;
+    this.y  = Math.random() * h;
+    this.vx = 0;
+    this.vy = 0;
+    this.fadeIn = 0;
   }
 
   resize(w, h) {
-    this.w = w; this.h = h; this.skyTop = h;
+    this.x *= w / this.w;
+    this.y *= h / this.h;
+    this.w = w; this.h = h;
   }
 
-  update(dt, mouse) {
-    const opts     = this.opts;
-    const dtFactor = dt * 60;
+  update(dt, mouse, gust, pace) {
+    const f = dt * 60;
+    const { perlin } = this;
 
-    const nx = (this.perlin.noise2D(
-      this.noiseOffsetX * opts.noiseScale,
-      this.noiseOffsetY * opts.noiseScale * 0.3 + 100
-    ) - 0.5) * 2;
-    const ny = (this.perlin.noise2D(
-      this.noiseOffsetX * opts.noiseScale * 0.3 + 200,
-      this.noiseOffsetY * opts.noiseScale
-    ) - 0.5) * 2;
+    const nx = (perlin.noise2D(this.noiseX, this.noiseY * 0.3 + 100) - 0.5) * 2;
+    const ny = (perlin.noise2D(this.noiseX * 0.3 + 200, this.noiseY) - 0.5) * 2;
+    this.noiseX += 0.005  * f;
+    this.noiseY += 0.0037 * f;
 
-    this.x += (this.speedX + nx) * dtFactor;
-    this.y += (ny * opts.verticalDrift) * dtFactor;
+    this.x += (this.drift + nx * 0.7) * pace * f;
+    this.y += (this.fall  + ny * 0.25) * pace * f;
+    this.swayPhase += this.swayRate * pace * dt;
+    if (this.fadeIn < 1) this.fadeIn = Math.min(1, this.fadeIn + dt / 1.2);
 
-    this.noiseOffsetX += opts.noiseStep * dtFactor;
-    this.noiseOffsetY += opts.noiseStep * 0.73 * dtFactor;
-
-    this.homeX += this.speedX * dtFactor;
-    this.x += (this.homeX - this.x) * 0.005 * dtFactor;
-    this.y += (this.homeY - this.y) * 0.005 * dtFactor;
-
-    if (this._displayAlpha < this._targetAlpha) {
-      this._displayAlpha = Math.min(this._targetAlpha, this._displayAlpha + 3 * dtFactor);
+    // Cursor or finger: a gust that carries flakes along and pushes them aside.
+    this._push(this.x - mouse.x, this.y - mouse.y, 150, (rx, ry, k) => {
+      this.vx += (mouse.vx * 0.6 + rx) * 1.5 * k * f;
+      this.vy += (mouse.vy * 0.6 + ry) * 1.5 * k * f;
+    });
+    if (gust) {
+      this._push(this.x - gust.x, this.y - gust.y, gust.r, (rx, ry, k) => {
+        this.vx += gust.vx * 0.45 * k * f;
+        this.vy += gust.vy * 0.45 * k * f;
+      });
     }
 
-    // Cursor wind influence
-    const mdx = this.x - mouse.x;
-    const mdy = this.y - mouse.y;
-    const distSq = mdx * mdx + mdy * mdy;
-    const WIND_R = 150;
-    if (distSq < WIND_R * WIND_R && distSq > 0.01) {
-      const dist       = Math.sqrt(distSq);
-      const proximity  = 1 - dist / WIND_R;
-      const falloff    = proximity * proximity;
-      const depthScale = 0.3 + 0.7 * this.depth;
-      const rnx = mdx / dist, rny = mdy / dist;
-      const f   = 1.5 * falloff * depthScale;
-      this._windVX += (mouse.vx * 0.6 + rnx * 1) * f * dtFactor;
-      this._windVY += (mouse.vy * 0.6 + rny * 1) * f * dtFactor;
-    }
+    this.x += this.vx * f;
+    this.y += this.vy * f;
+    const drag = Math.pow(0.90, f), brake = Math.pow(0.75, f);
+    this.vx *= Math.abs(this.vx) > 4 ? drag * brake : drag;
+    this.vy *= Math.abs(this.vy) > 4 ? drag * brake : drag;
 
-    this.x += this._windVX * dtFactor;
-    this.y += this._windVY * dtFactor;
-    this._windVX *= 0.90;
-    this._windVY *= 0.90;
-    if (Math.abs(this._windVX) > 4) this._windVX *= 0.75;
-    if (Math.abs(this._windVY) > 4) this._windVY *= 0.75;
-
-    if (this.x > this.w + this.size) {
-      this._spawn(-this.size, Math.random() * this.skyTop);
-    } else if (this.x < -this.size * 2) {
-      this._spawn(this.w + this.size, Math.random() * this.skyTop);
-    }
-    if (this.y < -this.size || this.y > this.skyTop + this.size) {
-      this._spawn(Math.random() * this.w, Math.random() * this.skyTop);
-    }
+    this._recycle();
   }
 
-  // Secondary wind force from automated gust sweeps.
-  applyGust(gust, dt) {
-    const dtFactor = dt * 60;
-    const dx = this.x - gust.x;
-    const dy = this.y - gust.y;
+  _push(dx, dy, radius, apply) {
     const distSq = dx * dx + dy * dy;
-    if (distSq >= gust.r * gust.r || distSq < 0.01) return;
-    const dist       = Math.sqrt(distSq);
-    const proximity  = 1 - dist / gust.r;
-    const falloff    = proximity * proximity;
-    const depthScale = 0.3 + 0.7 * this.depth;
-    this._windVX += gust.vx * 0.45 * falloff * depthScale * dtFactor;
-    this._windVY += gust.vy * 0.45 * falloff * depthScale * dtFactor;
+    if (distSq >= radius * radius || distSq < 0.01) return;
+    const dist = Math.sqrt(distSq), near = 1 - dist / radius;
+    apply(dx / dist, dy / dist, near * near * (0.3 + 0.7 * this.depth));
   }
 
-  // sunPos may be null (night). When present, highlights shift toward the sun.
-  draw(ctx, skyColors, sunPos) {
-    const shadeNoise = this.perlin.noise2D(
-      this.noiseOffsetX * this.opts.noiseScale * 0.4 + 300,
-      this.noiseOffsetY * this.opts.noiseScale * 0.4 + 300
-    );
-
-    // Sun-directional highlight offset: the radial gradient's bright inner centre
-    // shifts toward the sun so each particle has a lit side and a shadow side.
-    let hx = 0, hy = 0;
-    if (sunPos) {
-      const dx   = sunPos.x - this.x;
-      const dy   = sunPos.y - this.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      // Stronger offset near the horizon where lighting is most dramatic.
-      const strength = this.size * (0.15 + 0.45 * (1 - sunPos.elev));
-      hx = (dx / dist) * strength;
-      hy = (dy / dist) * strength;
+  _recycle() {
+    const m = this.size + this.swayAmp;
+    if (this.y > this.h + this.size) {
+      this.y  = -this.size - Math.random() * 30;
+      this.x  = Math.random() * this.w;
+      this.vx = this.vy = 0;
+    } else if (this.y < -60) {
+      this.y = -60;
     }
+    if (this.x > this.w + m)  this.x = -m;
+    else if (this.x < -m)     this.x = this.w + m;
+  }
 
-    const cr = Math.round(Math.max(0, Math.min(255, lerp(skyColors.cShadow[0], skyColors.cLight[0], shadeNoise) - this._hueShift * 0.3)));
-    const cg = Math.round(lerp(skyColors.cShadow[1], skyColors.cLight[1], shadeNoise));
-    const cb = Math.round(Math.max(0, Math.min(255, lerp(skyColors.cShadow[2], skyColors.cLight[2], shadeNoise) + this._hueShift)));
-    const alpha = (this._displayAlpha / 255) * skyColors.aMult;
-    const col   = `${cr},${cg},${cb}`;
-
-    ctx.save();
-    ctx.translate(this.x, this.y);
-    ctx.scale(1.8, 1.0);
-
-    if (skyColors.glow > 0) {
-      ctx.shadowBlur  = skyColors.glow * this.size * 2;
-      ctx.shadowColor = `rgba(${skyColors.glowC[0]},${skyColors.glowC[1]},${skyColors.glowC[2]},0.5)`;
-    }
-
-    // Main puff: inner glow centre offset toward sun for directional lighting.
-    const grad = ctx.createRadialGradient(hx, hy, 0, 0, 0, this.size);
-    grad.addColorStop(0,   `rgba(${col},${alpha.toFixed(3)})`);
-    grad.addColorStop(1.0, `rgba(${col},0)`);
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(0, 0, this.size, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Sub-puffs: fixed offset blobs that give each particle a cumulus silhouette.
-    if (this._puffs.length > 0) {
-      ctx.shadowBlur = 0;
-      for (const puff of this._puffs) {
-        const pr = this.size * puff.scale;
-        const pg = ctx.createRadialGradient(puff.ox, puff.oy, 0, puff.ox, puff.oy, pr);
-        pg.addColorStop(0,   `rgba(${col},${(alpha * 0.55).toFixed(3)})`);
-        pg.addColorStop(1.0, `rgba(${col},0)`);
-        ctx.fillStyle = pg;
-        ctx.beginPath();
-        ctx.arc(puff.ox, puff.oy, pr, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    ctx.restore();
+  draw(ctx, sprites) {
+    const x = this.x + Math.sin(this.swayPhase) * this.swayAmp;
+    const s = this.size;
+    ctx.globalAlpha = this.alpha * this.fadeIn;
+    ctx.drawImage(sprites[this.tone], x - s, this.y - s, s * 2, s * 2);
   }
 }
 
-// ─── Cloud system ──────────────────────────────────────────────────────────────
-class CloudSystem {
-  constructor({ canvas, numParticles = 500 }) {
+// ─── Scene ─────────────────────────────────────────────────────────────────────
+class SnowScene {
+  constructor(canvas) {
     this.canvas = canvas;
-    this.ctx    = canvas.getContext('2d', { alpha: true });
+    this.ctx    = canvas.getContext('2d', { alpha: false });
     this.dpr    = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
     this.perlin = new Perlin();
+    this.pace   = REDUCED_MOTION ? 0.4 : 1;
 
-    this.fadeAlpha    = 10 / 255;
-    this.numParticles = numParticles;
-    this.particles    = [];
+    this.flakes   = [];
+    this._sprites = Array.from({ length: FLAKE_TONES }, () => makeCanvas(FLAKE_SPRITE, FLAKE_SPRITE));
+    this._sky     = makeCanvas(1, 1);
+    this._stars   = [];
 
-    this.lastT         = null;
-    this._rafId        = null;
-    this._resizeTimer  = null;
-    this._lastColorMs  = null;
-    this._stars        = [];
+    this.lastT        = null;
+    this._rafId       = null;
+    this._resizeTimer = null;
+    this._lastColorMs = null;
 
     this._mouse = { x: -9999, y: -9999, vx: 0, vy: 0 };
 
-    // Gust state: automated wind sweeps that trigger every 20–45 s.
+    // Automated wind sweeps every 20-45 s.
     this._gust         = null;
     this._gustCooldown = randRange(15, 30);
 
-    // Moon phase is computed once at load; changes imperceptibly within a session.
     this._moonPhase = getMoonPhase(new Date());
 
-    this._skyColors = getSkyColors(new Date());
-    this._sunPos    = null;
-
     this.resize();
-    this.initParticles();
-    this._bindMouse();
+    this._bindPointer();
 
-    window.addEventListener('resize', () => this._onResize());
-    document.addEventListener('visibilitychange', () => this._onVisibility());
-
-    this._rafId = requestAnimationFrame((t) => this.loop(t));
-  }
-
-  _onResize() {
-    clearTimeout(this._resizeTimer);
-    this._resizeTimer = setTimeout(() => this.resize(), 150);
-  }
-
-  _onVisibility() {
-    if (document.hidden) {
-      cancelAnimationFrame(this._rafId);
-      this._rafId = null;
-    } else {
-      this.lastT        = null;
-      this._lastColorMs = null;
-      this._rafId = requestAnimationFrame((t) => this.loop(t));
-    }
-  }
-
-  _bindMouse() {
-    const move = (x, y) => {
-      const rawVX    = x - this._mouse.x;
-      const rawVY    = y - this._mouse.y;
-      this._mouse.vx = this._mouse.vx * 0.5 + rawVX * 0.5;
-      this._mouse.vy = this._mouse.vy * 0.5 + rawVY * 0.5;
-      this._mouse.x  = x;
-      this._mouse.y  = y;
-    };
-    const park = () => { this._mouse.x = -9999; this._mouse.y = -9999; this._mouse.vx = 0; this._mouse.vy = 0; };
-
-    this.canvas.addEventListener('mousemove', e => {
-      const r = this.canvas.getBoundingClientRect();
-      move(e.clientX - r.left, e.clientY - r.top);
+    window.addEventListener('resize', () => {
+      clearTimeout(this._resizeTimer);
+      this._resizeTimer = setTimeout(() => this.resize(), 150);
     });
+    document.addEventListener('visibilitychange', () => document.hidden ? this.stop() : this.start());
+    if (!document.hidden) this.start();
+  }
+
+  start() {
+    if (this._rafId !== null) return;
+    this.lastT = null;
+    this._lastColorMs = null;
+    this._rafId = requestAnimationFrame(t => this.loop(t));
+  }
+
+  stop() {
+    cancelAnimationFrame(this._rafId);
+    this._rafId = null;
+  }
+
+  _bindPointer() {
+    const m = this._mouse;
+    const at = e => {
+      const r = this.canvas.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top];
+    };
+    const place = (x, y) => { m.x = x; m.y = y; m.vx = 0; m.vy = 0; };
+    const move = (x, y) => {
+      if (m.x < -999) return place(x, y); // first contact has no velocity
+      m.vx = m.vx * 0.5 + (x - m.x) * 0.5;
+      m.vy = m.vy * 0.5 + (y - m.y) * 0.5;
+      m.x = x; m.y = y;
+    };
+    const park = () => place(-9999, -9999);
+
+    this.canvas.addEventListener('mousemove', e => move(...at(e)));
     this.canvas.addEventListener('mouseleave', park);
-    this.canvas.addEventListener('touchstart', e => {
-      const r = this.canvas.getBoundingClientRect(), t = e.touches[0];
-      this._mouse.x = t.clientX - r.left; this._mouse.y = t.clientY - r.top;
-    }, { passive: true });
+    this.canvas.addEventListener('touchstart', e => place(...at(e.touches[0])), { passive: true });
     this.canvas.addEventListener('touchmove', e => {
       e.preventDefault();
-      const r = this.canvas.getBoundingClientRect(), t = e.touches[0];
-      move(t.clientX - r.left, t.clientY - r.top);
+      move(...at(e.touches[0]));
     }, { passive: false });
     this.canvas.addEventListener('touchend',    park);
     this.canvas.addEventListener('touchcancel', park);
   }
 
-  _buildGradients() {
-    const { ctx, w, h } = this;
-    const sc = this._skyColors;
+  resize() {
+    const rect = this.canvas.getBoundingClientRect();
+    const oldW = this.w, oldH = this.h;
+    this.w = Math.max(1, Math.floor(rect.width));
+    this.h = Math.max(1, Math.floor(rect.height));
+    if (this.w === oldW && this.h === oldH) return;
+
+    for (const c of [this.canvas, this._sky]) {
+      c.width  = Math.floor(this.w * this.dpr);
+      c.height = Math.floor(this.h * this.dpr);
+    }
+    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this._stars = generateStars(this.w, this.h, this.dpr);
+    for (const f of this.flakes) f.resize(this.w, this.h);
+    this._setFlakeCount();
+    this._refreshSky();
+  }
+
+  // Scales with screen area: about 340 on a phone, 500 on a desktop.
+  _setFlakeCount() {
+    const base  = Math.max(260, Math.min(500, Math.round(this.w * this.h / 900)));
+    const count = REDUCED_MOTION ? Math.round(base * 0.35) : base;
+    while (this.flakes.length < count) this.flakes.push(new Snowflake(this.w, this.h, this.perlin));
+    this.flakes.length = count;
+    this.flakes.sort((a, b) => a.depth - b.depth);
+  }
+
+  // Redraws the slow layers (sky, sun, moon, haze, flake tint). Runs once a second.
+  _refreshSky() {
+    const sc = this._skyColors = getSkyColors(skyDate());
+    getSnowTones(sc).forEach((tone, i) => paintFlakeSprite(this._sprites[i], tone));
+
+    const { w, h } = this;
+    const ctx = this._sky.getContext('2d');
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
     const sky = ctx.createLinearGradient(0, 0, 0, h);
     sky.addColorStop(0,   `rgb(${sc.top.join(',')})`);
     sky.addColorStop(0.5, `rgb(${sc.mid.join(',')})`);
     sky.addColorStop(1.0, `rgb(${sc.hor.join(',')})`);
-    this._skyGrad = sky;
-
-    this._sunGrad     = null;
-    this._sunDiscGrad = null;
-    const sunPos = getSunPosition(sc.hour, w, h);
-    this._sunPos = sunPos; // stored for particle shading each frame
-
-    if (sunPos) {
-      const { x: sx, y: sy, r: sr, elev } = sunPos;
-      const [gr, gg, gb] = sc.glowC;
-
-      if (sc.glow > 0) {
-        const sun = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
-        sun.addColorStop(0,   `rgba(${gr},${gg},${gb},${(sc.glow * 0.85).toFixed(3)})`);
-        sun.addColorStop(0.4, `rgba(${gr},${gg},${gb},${(sc.glow * 0.25).toFixed(3)})`);
-        sun.addColorStop(1.0, `rgba(${gr},${gg},${gb},0)`);
-        this._sunGrad = sun;
-      }
-
-      const base  = Math.min(w, h) * 0.015;
-      const discR = base * (0.65 + 1.35 * (1 - elev));
-      const coreB = Math.round(180 + 75 * elev);
-      const disc  = ctx.createRadialGradient(sx, sy, 0, sx, sy, discR);
-      disc.addColorStop(0,   `rgba(255,255,${coreB},1.0)`);
-      disc.addColorStop(0.3, `rgba(${gr},${gg},${gb},0.95)`);
-      disc.addColorStop(0.8, `rgba(${gr},${gg},${gb},0.18)`);
-      disc.addColorStop(1.0, `rgba(${gr},${gg},${gb},0)`);
-      this._sunDiscGrad = disc;
-    }
-
-    const [r, g, b] = sc.top;
-    document.body.style.background = `rgb(${r},${g},${b})`;
-  }
-
-  resize() {
-    const rect = this.canvas.getBoundingClientRect();
-    this.w = Math.max(1, Math.floor(rect.width));
-    this.h = Math.max(1, Math.floor(rect.height));
-    this.canvas.width  = Math.floor(this.w * this.dpr);
-    this.canvas.height = Math.floor(this.h * this.dpr);
-    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this._buildGradients();
-    this.ctx.fillStyle = this._skyGrad;
-    this.ctx.fillRect(0, 0, this.w, this.h);
-    if (this._sunGrad) { this.ctx.fillStyle = this._sunGrad; this.ctx.fillRect(0, 0, this.w, this.h); }
-    this._drawSunDisc();
-    this._initStars();
-    for (const p of this.particles) p.resize(this.w, this.h);
-  }
-
-  _initStars() { this._stars = generateStars(this.w, this.h); }
-
-  _drawSunDisc() {
-    if (!this._sunDiscGrad) return;
-    this.ctx.fillStyle = this._sunDiscGrad;
-    this.ctx.fillRect(0, 0, this.w, this.h);
-  }
-
-  initParticles() {
-    this.particles.length = 0;
-    const opts = {
-      perlin: this.perlin, width: this.w, height: this.h, skyTop: this.h,
-      sizeMin: 2, sizeMax: 25, alphaMin: 100, alphaMax: 180,
-      speedMin: 0.5, speedMax: 1.2,
-      noiseStep: 0.005, noiseScale: 1.0, verticalDrift: 0.5,
-    };
-
-    const numClusters = 5;
-    const clusters = Array.from({ length: numClusters }, () => ({
-      cx: randRange(this.w * 0.05, this.w * 0.95),
-      cy: randRange(this.h * 0.05, this.h * 0.95),
-      rx: randRange(this.w * 0.07, this.w * 0.17),
-      ry: randRange(this.h * 0.03, this.h * 0.10),
-    }));
-
-    for (let i = 0; i < this.numParticles; i++) {
-      const cl    = clusters[i % numClusters];
-      const angle = Math.random() * Math.PI * 2;
-      const r     = Math.sqrt(Math.random());
-      const x     = cl.cx + Math.cos(angle) * r * cl.rx;
-      const y     = cl.cy + Math.sin(angle) * r * cl.ry;
-      this.particles.push(new CloudParticle(
-        Math.max(-50, Math.min(this.w + 50, x)),
-        Math.max(0,   Math.min(this.h, y)),
-        opts
-      ));
-    }
-    this.particles.sort((a, b) => a.depth - b.depth);
-
-    this.ctx.fillStyle = this._skyGrad;
-    this.ctx.fillRect(0, 0, this.w, this.h);
-    if (this._sunGrad) { this.ctx.fillStyle = this._sunGrad; this.ctx.fillRect(0, 0, this.w, this.h); }
-    this._drawSunDisc();
-  }
-
-  fadeBackground() {
-    const { ctx, w, h } = this;
-    ctx.save();
-    ctx.globalAlpha = this.fadeAlpha;
-    ctx.fillStyle   = this._skyGrad;
+    ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
-    if (this._sunGrad) { ctx.fillStyle = this._sunGrad; ctx.fillRect(0, 0, w, h); }
-    ctx.restore();
+
+    const sun = getSunPosition(sc.hour, w, h);
+    if (sun) this._drawSun(ctx, sun);
+    this._drawMoon(ctx);
+    this._drawHaze(ctx);
+
+    document.body.style.background = `rgb(${sc.top.join(',')})`;
   }
 
-  // Horizon haze: drawn after particles so near-horizon clouds fade into the sky.
-  _drawHaze() {
-    const { ctx, w, h } = this;
-    const sc    = this._skyColors;
-    const hazeH = h * 0.30;
-    const y0    = h - hazeH;
-    const [r, g, b] = sc.hor;
-    const peak  = 0.28 + 0.16 * sc.aMult;
-    const grad  = ctx.createLinearGradient(0, y0, 0, h);
-    grad.addColorStop(0,   `rgba(${r},${g},${b},0)`);
-    grad.addColorStop(0.5, `rgba(${r},${g},${b},${(peak * 0.45).toFixed(3)})`);
-    grad.addColorStop(1.0, `rgba(${r},${g},${b},${peak.toFixed(3)})`);
+  _drawSun(ctx, { x, y, r, elev }) {
+    const sc = this._skyColors;
+    const glowC = sc.glowC.join(',');
+    if (sc.glow > 0) {
+      const glow = a => `rgba(${glowC},${(a / (1 + a)).toFixed(3)})`;
+      const sun = ctx.createRadialGradient(x, y, 0, x, y, r);
+      sun.addColorStop(0,   glow(sc.glow * 0.85));
+      sun.addColorStop(0.4, glow(sc.glow * 0.25));
+      sun.addColorStop(1.0, glow(0));
+      ctx.fillStyle = sun;
+      ctx.fillRect(0, 0, this.w, this.h);
+    }
+    const discR = Math.min(this.w, this.h) * 0.015 * (0.65 + 1.35 * (1 - elev));
+    const disc  = ctx.createRadialGradient(x, y, 0, x, y, discR);
+    disc.addColorStop(0,    `rgba(255,255,${Math.round(180 + 75 * elev)},1)`);
+    disc.addColorStop(0.3,  `rgba(${glowC},0.99)`);
+    disc.addColorStop(0.8,  `rgba(${glowC},${settled(0.18).toFixed(3)})`);
+    disc.addColorStop(0.95, `rgba(${glowC},${settled(0.045).toFixed(3)})`);
+    disc.addColorStop(1.0,  `rgba(${glowC},0)`);
+    ctx.fillStyle = disc;
+    ctx.fillRect(x - discR, y - discR, discR * 2, discR * 2);
+  }
+
+  // Horizon haze: the bottom 30% dissolves into the horizon colour.
+  _drawHaze(ctx) {
+    const { w, h } = this, y0 = h * (1 - HAZE_BAND);
+    const [r, g, b] = this._skyColors.hor;
+    const grad = ctx.createLinearGradient(0, y0, 0, h);
+    for (let i = 0; i <= 8; i++) {
+      grad.addColorStop(i / 8, `rgba(${r},${g},${b},${settled(hazeAlpha(i / 8, this._skyColors.aMult)).toFixed(3)})`);
+    }
     ctx.fillStyle = grad;
-    ctx.fillRect(0, y0, w, hazeH);
+    ctx.fillRect(0, y0, w, h - y0);
   }
 
   // Phase-accurate moon with atmospheric halo and terminator curve.
-  _drawMoon() {
+  _drawMoon(ctx) {
     const sc        = this._skyColors;
-    const nightness = Math.max(0, Math.min(1, 1 - (sc.aMult - 0.25) / 0.40));
+    const nightness = getNightness(sc);
     if (nightness < 0.05) return;
-
     const moonPos = getMoonPosition(sc.hour, this.w, this.h);
     if (!moonPos) return;
 
-    const { ctx }        = this;
     const { x: mx, y: my, elev } = moonPos;
-    const moonR  = Math.min(this.w, this.h) * 0.022;
-    const alpha  = nightness * Math.min(1, 0.45 + elev * 0.75);
+    const moonR = Math.min(this.w, this.h) * 0.022;
+    const alpha = settled(nightness * Math.min(1, 0.45 + elev * 0.75));
 
-    const phase    = this._moonPhase;
-    const waxing   = phase < 0.5;
-    const litFrac  = waxing ? phase * 2 : (1 - phase) * 2; // 0 = new, 1 = full
+    const phase   = this._moonPhase;
+    const waxing  = phase < 0.5;
+    const litFrac = waxing ? phase * 2 : (1 - phase) * 2; // 0 = new, 1 = full
 
     ctx.save();
     ctx.translate(mx, my);
 
-    // Atmospheric halo
     const haloR = moonR * 3.8;
     const halo  = ctx.createRadialGradient(0, 0, moonR * 0.9, 0, 0, haloR);
-    halo.addColorStop(0,   `rgba(195,212,255,${(alpha * 0.14).toFixed(3)})`);
-    halo.addColorStop(1.0, 'rgba(195,212,255,0)');
+    for (let i = 0; i <= 6; i++) {
+      halo.addColorStop(i / 6, `rgba(195,212,255,${settled(alpha * 0.14 * (1 - i / 6)).toFixed(3)})`);
+    }
     ctx.fillStyle = halo;
     ctx.beginPath();
     ctx.arc(0, 0, haloR, 0, Math.PI * 2);
     ctx.fill();
 
-    // Clip all subsequent drawing to the disc boundary
-    ctx.save();
     ctx.beginPath();
     ctx.arc(0, 0, moonR, 0, Math.PI * 2);
     ctx.clip();
 
-    // Lit disc with subtle off-centre gradient for surface texture
     const disc = ctx.createRadialGradient(-moonR * 0.12, -moonR * 0.18, 0, 0, 0, moonR);
     disc.addColorStop(0,   `rgba(255,255,250,${alpha.toFixed(3)})`);
     disc.addColorStop(0.6, `rgba(222,232,255,${alpha.toFixed(3)})`);
@@ -551,31 +464,22 @@ class CloudSystem {
     ctx.fillStyle = disc;
     ctx.fillRect(-moonR, -moonR, moonR * 2, moonR * 2);
 
-    // Shadow terminator: half-circle arc + bezier ellipse whose x-deviation
-    // moves from +moonR (new moon, full shadow) through 0 (quarter) to -moonR (full moon, no shadow).
-    const tx  = moonR * (1 - 2 * litFrac);
+    // Shadow terminator: a half-circle closed by a curve whose bulge follows the
+    // phase, from full shadow (new) through straight (quarter) to none (full).
+    const tx = moonR * (1 - 2 * litFrac) * (waxing ? 1 : -1);
     const [sr, sg, sb] = sc.top;
-
     ctx.beginPath();
-    if (waxing) {
-      // Shadow on left, lit on right
-      ctx.arc(0, 0, moonR, -Math.PI / 2, Math.PI / 2, true); // CCW through left side
-      ctx.bezierCurveTo(tx, moonR * 0.55, tx, -moonR * 0.55, 0, -moonR);
-    } else {
-      // Shadow on right, lit on left
-      ctx.arc(0, 0, moonR, -Math.PI / 2, Math.PI / 2, false); // CW through right side
-      ctx.bezierCurveTo(-tx, moonR * 0.55, -tx, -moonR * 0.55, 0, -moonR);
-    }
+    ctx.arc(0, 0, moonR, -Math.PI / 2, Math.PI / 2, waxing); // shadow left when waxing
+    ctx.bezierCurveTo(tx, moonR * 0.55, tx, -moonR * 0.55, 0, -moonR);
     ctx.closePath();
     ctx.fillStyle = `rgba(${sr},${sg},${sb},${(alpha * 0.96).toFixed(3)})`;
     ctx.fill();
-
-    ctx.restore(); // remove clip
-    ctx.restore(); // remove translate
+    ctx.restore();
   }
 
-  // Advance automated gust. Intensity scales with aMult so days are windier.
+  // Advance the automated gust. Days are windier than nights.
   _updateGust(dt) {
+    if (REDUCED_MOTION) return;
     if (this._gust) {
       this._gust.x += this._gust.vx * dt * 60;
       if (this._gust.x > this.w + 200) {
@@ -586,12 +490,10 @@ class CloudSystem {
     }
     this._gustCooldown -= dt;
     if (this._gustCooldown > 0) return;
-
-    const intensity = 0.5 + this._skyColors.aMult * 1.0;
     this._gust = {
       x:  -120,
       y:  randRange(this.h * 0.05, this.h * 0.72),
-      vx: randRange(3.5, 7.0) * intensity,
+      vx: randRange(3.5, 7.0) * (0.5 + this._skyColors.aMult),
       vy: randRange(-0.8, 0.8),
       r:  randRange(140, 260),
     };
@@ -603,30 +505,27 @@ class CloudSystem {
     this.lastT = t;
 
     if (this._lastColorMs === null || t - this._lastColorMs >= 1000) {
-      this._skyColors = getSkyColors(new Date());
-      this._buildGradients(); // also updates this._sunPos
+      this._refreshSky();
       this._lastColorMs = t;
     }
 
-    this.fadeBackground();
-    this._drawSunDisc();
-    this._drawMoon();
-    drawStars(this.ctx, this._stars, this._skyColors, t, this.perlin);
+    const { ctx } = this;
+    ctx.globalAlpha = 1;
+    ctx.drawImage(this._sky, 0, 0, this.w, this.h);
+    drawStars(ctx, this._stars, this._skyColors, t, this.perlin);
 
-    this._mouse.vx *= 0.80;
-    this._mouse.vy *= 0.80;
-
+    const drag = Math.pow(0.80, dt * 60);
+    this._mouse.vx *= drag;
+    this._mouse.vy *= drag;
     this._updateGust(dt);
 
-    for (const p of this.particles) {
-      p.update(dt, this._mouse);
-      if (this._gust) p.applyGust(this._gust, dt);
-      p.draw(this.ctx, this._skyColors, this._sunPos);
+    for (const f of this.flakes) {
+      f.update(dt, this._mouse, this._gust, this.pace);
+      f.draw(ctx, this._sprites);
     }
+    ctx.globalAlpha = 1;
 
-    this._drawHaze();
-
-    this._rafId = requestAnimationFrame((nt) => this.loop(nt));
+    this._rafId = requestAnimationFrame(nt => this.loop(nt));
   }
 }
 
@@ -634,68 +533,83 @@ class CloudSystem {
 function randRange(a, b) { return a + Math.random() * (b - a); }
 function lerp(a, b, t)   { return a + t * (b - a); }
 
-// ─── Star field ─────────────────────────────────────────────────────────────────
-function generateStars(w, h, count = 150) {
+// 0 in daylight, 1 in full night.
+function getNightness(sky) {
+  return Math.max(0, Math.min(1, 1 - (sky.aMult - 0.25) / 0.40));
+}
+
+const HAZE_BAND = 0.30;
+function hazeAlpha(k, aMult) { // k: 0 at the top of the band, 1 at the horizon
+  const peak = 0.28 + 0.16 * aMult;
+  return k < 0.5 ? peak * 0.9 * k : peak * (0.45 + 1.1 * (k - 0.5));
+}
+
+// ─── Star field ────────────────────────────────────────────────────────────────
+// Each star is drawn once, glow included, then stamped every frame. Blurring 150
+// stars per frame is too slow on older phones.
+function generateStars(w, h, dpr, count = 150) {
   const stars = [];
   for (let i = 0; i < count; i++) {
-    const numPoints = Math.floor(randRange(3, 6.99));
-    const angles = [];
-    for (let j = 0; j < numPoints; j++) {
-      angles.push((j / numPoints) * Math.PI * 2 + randRange(-0.18, 0.18));
-    }
-    angles.sort((a, b) => a - b);
     const outerR = Math.random() < 0.15 ? randRange(3.5, 5.5) : randRange(0.8, 2.8);
-    const innerR = outerR * randRange(0.28, 0.46);
+    const y      = Math.random() * h;
+    const band   = Math.max(0, (y / h - (1 - HAZE_BAND)) / HAZE_BAND);
     stars.push({
-      x: Math.random() * w, y: Math.random() * h,
-      numPoints, angles,
-      radii:        angles.map(() => outerR * randRange(0.84, 1.16)),
-      innerR,
+      ...makeStarSprite(outerR, dpr),
+      x: Math.random() * w, y,
       brightness:   Math.pow(Math.random(), 1.4),
+      hazeFade:     1 - settled(hazeAlpha(band, 0.25)),
       noiseOff:     Math.random() * 500,
-      noiseOffPts:  angles.map(() => Math.random() * 1000),
       twinkleSpeed: randRange(0.04, 0.14),
     });
   }
   return stars;
 }
 
-function drawStars(ctx, stars, skyColors, t, perlin) {
-  const nightness = Math.max(0, Math.min(1, 1 - (skyColors.aMult - 0.25) / 0.40));
-  if (nightness < 0.01) return;
-  const noiseT = t * 0.0003;
-  for (const star of stars) {
-    const { x, y, numPoints, angles, radii, innerR, brightness, noiseOff, noiseOffPts, twinkleSpeed } = star;
-    const pulse = perlin.noise2D(noiseOff, noiseT * twinkleSpeed);
-    const alpha = nightness * brightness * (0.55 + 0.45 * pulse);
-    if (alpha < 0.015) continue;
-    const verts = [];
-    for (let i = 0; i < numPoints; i++) {
-      const ptPulse = perlin.noise2D(noiseOffPts[i], noiseT * twinkleSpeed * 0.55);
-      const r = radii[i] * (0.82 + 0.18 * ptPulse);
-      verts.push({ x: Math.cos(angles[i]) * r, y: Math.sin(angles[i]) * r });
-      const nextAngle = i < numPoints - 1 ? angles[i + 1] : angles[0] + Math.PI * 2;
-      const midAngle  = (angles[i] + nextAngle) / 2;
-      verts.push({ x: Math.cos(midAngle) * innerR, y: Math.sin(midAngle) * innerR });
-    }
-    const total = verts.length;
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.shadowBlur  = (3 + pulse * 7) * (radii[0] / 1.8);
-    ctx.shadowColor = `rgba(210,228,255,${(alpha * 0.85).toFixed(3)})`;
-    ctx.beginPath();
-    const last = verts[total - 1];
-    ctx.moveTo((last.x + verts[0].x) / 2, (last.y + verts[0].y) / 2);
-    for (let i = 0; i < total; i++) {
-      const curr = verts[i], next = verts[(i + 1) % total];
-      ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) / 2, (curr.y + next.y) / 2);
-    }
-    ctx.closePath();
-    ctx.fillStyle = `rgba(220,235,255,${alpha.toFixed(3)})`;
-    ctx.fill();
-    ctx.restore();
+function makeStarSprite(outerR, dpr) {
+  const numPoints = Math.floor(randRange(3, 6.99));
+  const innerR    = outerR * randRange(0.28, 0.46);
+  const verts     = [];
+  for (let i = 0; i < numPoints; i++) {
+    const step = Math.PI * 2 / numPoints;
+    const a    = i * step + randRange(-0.18, 0.18);
+    const r    = outerR * randRange(0.76, 1.06);
+    verts.push([Math.cos(a) * r, Math.sin(a) * r]);
+    verts.push([Math.cos((i + 0.5) * step) * innerR, Math.sin((i + 0.5) * step) * innerR]);
   }
+
+  const blur = 6.5 * (outerR / 1.8);        // device pixels
+  const half = outerR * 1.1 + blur / dpr + 1; // CSS pixels
+  const img  = makeCanvas(half * 2 * dpr, half * 2 * dpr);
+  const ctx  = img.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.translate(half, half);
+  ctx.shadowBlur  = blur;
+  ctx.shadowColor = 'rgba(210,228,255,0.85)';
+  ctx.fillStyle   = 'rgb(220,235,255)';
+  ctx.beginPath();
+  const n = verts.length, last = verts[n - 1];
+  ctx.moveTo((last[0] + verts[0][0]) / 2, (last[1] + verts[0][1]) / 2);
+  for (let i = 0; i < n; i++) {
+    const c = verts[i], d = verts[(i + 1) % n];
+    ctx.quadraticCurveTo(c[0], c[1], (c[0] + d[0]) / 2, (c[1] + d[1]) / 2);
+  }
+  ctx.closePath();
+  ctx.fill();
+  return { img, half };
 }
 
-// ─── Boot ───────────────────────────────────────────────────────────────────────
-new CloudSystem({ canvas: document.querySelector('#c'), numParticles: 500 });
+function drawStars(ctx, stars, sky, t, perlin) {
+  const nightness = getNightness(sky);
+  if (nightness < 0.01) return;
+  for (const s of stars) {
+    const pulse = perlin.noise2D(s.noiseOff, t * 0.0003 * s.twinkleSpeed);
+    const alpha = settled(nightness * s.brightness * (0.55 + 0.45 * pulse)) * s.hazeFade;
+    if (alpha < 0.015) continue;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(s.img, s.x - s.half, s.y - s.half, s.half * 2, s.half * 2);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ─── Boot ──────────────────────────────────────────────────────────────────────
+new SnowScene(document.querySelector('#c'));
