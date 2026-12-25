@@ -2,6 +2,7 @@
 import { readGreeting } from './greeting.js';
 import { layoutMessage } from './message.js';
 import { LightStrand } from './lights.js';
+import { SignatureStar } from './sparkle.js';
 
 // Evening times are set for a December sunset at 4:45 pm (the original used 6:42 pm).
 // ─── Sky palette ───────────────────────────────────────────────────────────────
@@ -333,6 +334,7 @@ const MAX_MESSAGE_FLAKES = 750; // on top of at most 500 falling flakes
 const SKY_LINE_S         = 5;
 const FIRST_MESSAGE_S    = 5.5;
 const INSTRUCTIONS_S     = 15;
+const SIGNATURE_STAR_S   = 5.7; // after the greeting starts forming, once the names show
 const REFORM_PAUSE_S     = 6;   // after the last touch
 const PUFF_FLAKES        = 14;  // shaken loose by each tap
 const MAX_PUFF_FLAKES    = 140;
@@ -380,6 +382,8 @@ class SnowScene {
     this._playing   = false; // true once lights and swipes are unlocked
 
     this._puffs      = [];
+    this._sigStar    = new SignatureStar(REDUCED_MOTION);
+    this._sigStarAt  = Infinity;
     this._press      = null;
     this._streak     = null;
     this._nextStreak = 4;
@@ -468,6 +472,8 @@ class SnowScene {
     for (let i = this._letters.length; i < points.length; i++) {
       this._letters.push(new MessageFlake(this.w, this.h, this.perlin, points[i]));
     }
+    // A resize lays the message out again, which should not replay the star.
+    if (!this._signature.classList.contains('shown')) this._sigStarAt = this._clock + SIGNATURE_STAR_S;
     this._signature.classList.add('shown');
   }
 
@@ -475,6 +481,8 @@ class SnowScene {
     if (!this._formed) return;
     this._formed = false;
     this._signature.classList.remove('shown');
+    this._sigStarAt = Infinity;
+    this._sigStar.stop();
     const power = REDUCED_MOTION ? 0.5 : 1;
     for (const f of this._letters) {
       f.release();
@@ -498,6 +506,12 @@ class SnowScene {
     if (this._playing && this._touching) this._formAt = Math.max(this._formAt, this._clock + REFORM_PAUSE_S * 0.5);
     if (!this._formed && this._clock >= this._formAt) this._formMessage();
     this._letters = this._letters.filter(f => !f.gone);
+    if (this._clock >= this._sigStarAt) {
+      this._sigStarAt = Infinity;
+      const text = document.createRange();
+      text.selectNodeContents(this._signature);
+      this._sigStar.start(text.getBoundingClientRect());
+    }
     // Frost builds slowly once flakes have landed and vanishes on a scatter.
     this._frost = this._formed
       ? Math.min(1, this._frost + dt / 6)
@@ -810,6 +824,7 @@ class SnowScene {
       }
     }
     ctx.globalAlpha = 1;
+    this._sigStar.draw(ctx, dt);
     this._lights.draw(ctx, this._clock, getNightness(this._skyColors));
 
     this._rafId = requestAnimationFrame(nt => this.loop(nt));
