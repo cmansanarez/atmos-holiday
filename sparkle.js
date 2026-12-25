@@ -38,7 +38,7 @@ export class SignatureStar {
     this.shed = 0;
     if (!this.calm) return;
     for (let i = 0; i < 12; i++) {
-      this._shed(box.left + Math.random() * box.width, box.top + box.height / 2, Math.random() * 1.5);
+      this.drop(box.left + Math.random() * box.width, box.top + box.height / 2, Math.random() * 1.5);
     }
     this.box = null;
   }
@@ -53,7 +53,8 @@ export class SignatureStar {
     };
   }
 
-  _shed(x, y, delay = 0) {
+  // Also used for the trail behind Santa's sleigh.
+  drop(x, y, delay = 0) {
     this.sparkles.push({
       x: x + (Math.random() - 0.5) * 10,
       y: y + (Math.random() - 0.5) * 34,
@@ -101,6 +102,6 @@ export class SignatureStar {
     ctx.drawImage(this.sprite, head.x - 17, head.y - 17, 34, 34);
 
     this.shed += dt * 32;
-    while (this.shed >= 1) { this.shed--; this._shed(head.x, head.y); }
+    while (this.shed >= 1) { this.shed--; this.drop(head.x, head.y); }
   }
 }

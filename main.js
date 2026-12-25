@@ -3,6 +3,7 @@ import { readGreeting } from './greeting.js';
 import { layoutMessage } from './message.js';
 import { LightStrand } from './lights.js';
 import { SignatureStar } from './sparkle.js';
+import { SantaFlight } from './santa.js';
 
 // Evening times are set for a December sunset at 4:45 pm (the original used 6:42 pm).
 // ─── Sky palette ───────────────────────────────────────────────────────────────
@@ -58,10 +59,10 @@ function getSunPosition(hour, w, h) {
   };
 }
 
-// Moon rises ~5 pm, sets ~7 am, arcing right → left (opposite the sun).
+// Moon rises just before sunset, sets ~7 am, arcing right → left (opposite the sun).
 function getMoonPosition(hour, w, h) {
-  const riseH = 17.0, setH = 7.0;
-  const arcLen = 24 - riseH + setH; // 14 h arc
+  const riseH = 16.25, setH = 7.0;
+  const arcLen = 24 - riseH + setH; // 14.75 h arc
   let t;
   if      (hour >= riseH) t = (hour - riseH) / arcLen;
   else if (hour <= setH)  t = (24 - riseH + hour) / arcLen;
@@ -388,6 +389,8 @@ class SnowScene {
     this._puffs      = [];
     this._sigStar    = new SignatureStar(REDUCED_MOTION);
     this._sigStarAt  = Infinity;
+    this._santa      = new SantaFlight(REDUCED_MOTION, (x, y) => this._sigStar.drop(x, y));
+    this._orb        = null; // the sun or moon on screen: { x, y, r }
     this._press      = null;
     this._streak     = null;
     this._nextStreak = 4;
@@ -443,6 +446,10 @@ class SnowScene {
 
   // A tap shakes a little snow loose and, once the instructions are up, hangs a light.
   _tap(x, y) {
+    if (this._onOrb(x, y)) {
+      if (this._openedAt <= this._clock) this._santa.start(this._orb, this.w, this.h);
+      return;
+    }
     if (this._playing) {
       this._lights.add(x, y, this._clock);
       this._controls.classList.add('shown');
@@ -534,6 +541,12 @@ class SnowScene {
     ctx.globalAlpha = 1;
   }
 
+  // Easter egg target: the sun or moon, with room for a fingertip.
+  _onOrb(x, y) {
+    const o = this._orb;
+    return !!o && Math.hypot(x - o.x, y - o.y) < Math.max(32, o.r * 1.6);
+  }
+
   _pressStart(x, y) {
     this._touching = true;
     this._press = { x, y, swiped: false };
@@ -595,6 +608,7 @@ class SnowScene {
     this.canvas.addEventListener('mousemove', e => {
       move(...at(e));
       if (!e.buttons) this._hoverMove(...at(e));
+      this.canvas.style.cursor = this._onOrb(...at(e)) ? 'pointer' : '';
     });
     this.canvas.addEventListener('mouseleave', park);
     this.canvas.addEventListener('mousedown', e => { if (e.button === 0) this._pressStart(...at(e)); });
@@ -665,9 +679,11 @@ class SnowScene {
     ctx.fillRect(0, 0, w, h);
 
     const sun = getSunPosition(sc.hour, w, h);
-    if (sun) this._drawSun(ctx, sun);
-    this._drawMoon(ctx);
+    // Sun and moon sit in front of the haze so they stay visible when low.
+    this._orb = null;
     this._drawHaze(ctx);
+    if (sun) this._drawSun(ctx, sun);
+    this._drawMoon(ctx, !sun);
 
     document.body.style.background = `rgb(${sc.top.join(',')})`;
   }
@@ -685,6 +701,7 @@ class SnowScene {
       ctx.fillRect(0, 0, this.w, this.h);
     }
     const discR = Math.min(this.w, this.h) * 0.015 * (0.65 + 1.35 * (1 - elev));
+    this._orb = { x, y, r: discR };
     const disc  = ctx.createRadialGradient(x, y, 0, x, y, discR);
     disc.addColorStop(0,    `rgba(255,255,${Math.round(180 + 75 * elev)},1)`);
     disc.addColorStop(0.3,  `rgba(${glowC},0.99)`);
@@ -708,9 +725,10 @@ class SnowScene {
   }
 
   // Phase-accurate moon with atmospheric halo and terminator curve.
-  _drawMoon(ctx) {
+  // sunDown: show it at dusk and dawn too, so the sky always has a sun or moon.
+  _drawMoon(ctx, sunDown) {
     const sc        = this._skyColors;
-    const nightness = getNightness(sc);
+    const nightness = Math.max(getNightness(sc), sunDown ? 0.5 : 0);
     if (nightness < 0.05) return;
     const moonPos = getMoonPosition(sc.hour, this.w, this.h);
     if (!moonPos) return;
@@ -718,6 +736,7 @@ class SnowScene {
     const { x: mx, y: my, elev } = moonPos;
     const moonR = Math.min(this.w, this.h) * 0.022;
     const alpha = settled(nightness * Math.min(1, 0.45 + elev * 0.75));
+    this._orb = { x: mx, y: my, r: moonR };
 
     const phase   = this._moonPhase;
     const waxing  = phase < 0.5;
@@ -844,6 +863,7 @@ class SnowScene {
 
     this._puffs = this._puffs.filter(f => !f.gone);
 
+    this._santa.drawPulse(ctx, this._orb);
     this._drawShootingStar(ctx, dt);
     this._drawFrost(ctx);
     for (const group of [this.flakes, this._puffs, this._letters]) {
@@ -855,6 +875,7 @@ class SnowScene {
     ctx.globalAlpha = 1;
     this._sigStar.draw(ctx, dt);
     this._lights.draw(ctx, this._clock, getNightness(this._skyColors));
+    this._santa.draw(ctx, dt);
 
     this._rafId = requestAnimationFrame(nt => this.loop(nt));
   }
