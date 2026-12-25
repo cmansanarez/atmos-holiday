@@ -894,6 +894,12 @@ video.addEventListener('loadedmetadata', () => {
 });
 video.src = 'media/welcome.mp4';
 
+// The clip is silent, so it may loop by itself. A tap pauses or plays it. Where
+// autoplay is blocked (such as Low Power Mode) the cover image shows instead.
+const playVideo = () => video.play().catch(() => {});
+video.addEventListener('click', () => video.paused ? playVideo() : video.pause());
+if (!REDUCED_MOTION) playVideo();
+
 document.querySelector('#open-card').addEventListener('click', () => {
   video.pause();
   intro.classList.add('hidden');

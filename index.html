@@ -38,7 +38,7 @@
         border-radius: 18px;
         margin: auto;
         box-sizing: border-box;
-        padding: 2rem 1.5rem;
+        padding: 1.6rem 1.5rem;
         max-width: 440px;
         width: calc(100% - 2rem);
         text-align: center;
@@ -57,8 +57,9 @@
         display: block;
         width: auto;
         max-width: 100%;
-        max-height: 52vh;
-        aspect-ratio: 16 / 9;
+        max-height: 40vh;
+        max-height: 42svh;
+        aspect-ratio: 500 / 696;
         margin: 0 auto 1.2rem;
         border-radius: 12px;
         background: #000;
@@ -70,13 +71,6 @@
         line-height: 1.75;
         color: rgba(210, 228, 255, 0.78);
         font-weight: 300;
-      }
-      #intro-card .hint {
-        margin: 0 0 1.4rem;
-        font-size: 0.86rem;
-        font-style: italic;
-        color: rgba(200, 220, 250, 0.75);
-        line-height: 1.6;
       }
       #open-card {
         appearance: none;
@@ -157,9 +151,8 @@
     <div id="intro">
       <div id="intro-card">
         <h1 id="welcome">Happy Holidays</h1>
-        <video id="welcome-video" controls playsinline preload="metadata" poster="media/welcome.jpg" aria-label="Holiday video message"></video>
+        <video id="welcome-video" muted loop playsinline preload="auto" poster="media/welcome.jpg" aria-label="Photo booth pictures of a couple laughing and kissing in holiday outfits"></video>
         <p>The sky where you are right now, with snow.</p>
-        <p class="hint">Tap to string lights. Swipe to stir the snow.</p>
         <button id="open-card" type="button">tap to open your card</button>
       </div>
     </div>
