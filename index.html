@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Happy Holidays</title>
     <meta name="description" content="The sky where you are right now, with snow." />
     <meta property="og:title" content="A holiday card for you" />
@@ -21,7 +21,9 @@
         z-index: 10;
         opacity: 1;
         transition: opacity 1.4s ease, visibility 0s 1.4s;
-        cursor: pointer;
+        overflow-y: auto;
+        padding: 1rem 0;
+        box-sizing: border-box;
       }
       #intro.hidden {
         opacity: 0;
@@ -34,21 +36,34 @@
         -webkit-backdrop-filter: blur(14px);
         border: 1px solid rgba(180, 210, 255, 0.08);
         border-radius: 18px;
-        padding: 2.8rem 3.2rem 2.4rem;
-        max-width: 400px;
-        width: calc(100% - 3rem);
+        margin: auto;
+        box-sizing: border-box;
+        padding: 2rem 1.5rem;
+        max-width: 440px;
+        width: calc(100% - 2rem);
         text-align: center;
         font-family: system-ui, -apple-system, sans-serif;
         user-select: none;
       }
       #intro-card h1 {
-        margin: 0 0 1.6rem;
-        font-size: 0.72rem;
-        font-weight: 400;
-        letter-spacing: 0.38em;
-        text-transform: uppercase;
-        color: rgba(200, 222, 255, 0.45);
+        margin: 0 0 1.2rem;
+        font-size: 1.6rem;
+        font-weight: 500;
+        line-height: 1.25;
+        overflow-wrap: anywhere;
+        color: #fff;
       }
+      #welcome-video {
+        display: block;
+        width: auto;
+        max-width: 100%;
+        max-height: 52vh;
+        aspect-ratio: 16 / 9;
+        margin: 0 auto 1.2rem;
+        border-radius: 12px;
+        background: #000;
+      }
+      #welcome-video[hidden] { display: none; }
       #intro-card p {
         margin: 0 0 0.85rem;
         font-size: 0.92rem;
@@ -57,10 +72,10 @@
         font-weight: 300;
       }
       #intro-card .hint {
-        margin: 1.2rem 0 2rem;
+        margin: 0 0 1.4rem;
         font-size: 0.86rem;
         font-style: italic;
-        color: rgba(180, 205, 245, 0.52);
+        color: rgba(200, 220, 250, 0.75);
         line-height: 1.6;
       }
       #open-card {
@@ -95,6 +110,36 @@
         pointer-events: none;
       }
       #signature.shown { opacity: 0.95; transition: opacity 2.5s ease 4s; }
+      #hint, #controls {
+        position: fixed;
+        left: 0; right: 0;
+        bottom: calc(1.4rem + env(safe-area-inset-bottom));
+        margin: 0;
+        display: flex;
+        justify-content: center;
+        gap: 0.6rem;
+        font: 400 0.95rem/1.4 system-ui, -apple-system, sans-serif;
+        color: #fff;
+        text-shadow: 0 1px 8px rgba(0, 10, 40, 0.7);
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity 0.6s ease, visibility 0s 0.6s;
+      }
+      #hint { bottom: calc(5.4rem + env(safe-area-inset-bottom)); }
+      #hint.shown, #controls.shown { opacity: 1; visibility: visible; transition: opacity 0.6s ease; }
+      #controls button {
+        min-height: 44px;
+        padding: 0 1.1rem;
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        border-radius: 999px;
+        background: rgba(0, 8, 32, 0.55);
+        color: #fff;
+        font: inherit;
+        cursor: pointer;
+      }
+      #controls.shown button { pointer-events: auto; }
+      #controls button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
       .sr-only {
         position: absolute;
         width: 1px; height: 1px;
@@ -111,14 +156,20 @@
 
     <div id="intro">
       <div id="intro-card">
-        <h1>Atmos Holiday</h1>
+        <h1 id="welcome">Happy Holidays</h1>
+        <video id="welcome-video" controls playsinline preload="metadata" poster="media/welcome.jpg" aria-label="Holiday video message"></video>
         <p>The sky where you are right now, with snow.</p>
-        <p class="hint">Drag to stir the snow, then let it settle.</p>
+        <p class="hint">Tap to string lights. Swipe to stir the snow.</p>
         <button id="open-card" type="button">tap to open your card</button>
       </div>
     </div>
 
     <p id="signature" aria-hidden="true"></p>
+    <p id="hint">Tap to string lights. Swipe to stir the snow.</p>
+    <div id="controls" role="group" aria-label="Lights">
+      <button id="light-color" type="button">Warm white</button>
+      <button id="light-clear" type="button">Clear lights</button>
+    </div>
     <p id="greeting" class="sr-only" role="status"></p>
 
     <script type="module" src="./main.js"></script>

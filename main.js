@@ -1,6 +1,7 @@
 // main.js — Atmos Holiday
 import { readGreeting } from './greeting.js';
 import { layoutMessage } from './message.js';
+import { LightStrand } from './lights.js';
 
 // Evening times are set for a December sunset at 4:45 pm (the original used 6:42 pm).
 // ─── Sky palette ───────────────────────────────────────────────────────────────
@@ -125,8 +126,15 @@ const PREVIEW_HOUR = (() => {
   return h >= 0 && h < 24 ? h : null;
 })();
 
+// Preview only: ?day=25 pretends it is that day in December.
+const PREVIEW_DAY = (() => {
+  const n = parseInt(new URLSearchParams(location.search).get('day'), 10);
+  return n >= 1 && n <= 31 ? n : null;
+})();
+
 function skyDate() {
   const d = new Date();
+  if (PREVIEW_DAY !== null) d.setMonth(11, PREVIEW_DAY);
   if (PREVIEW_HOUR !== null) {
     d.setHours(Math.floor(PREVIEW_HOUR), Math.floor((PREVIEW_HOUR % 1) * 60), 0, 0);
   }
@@ -266,15 +274,21 @@ class Snowflake {
 }
 
 // ─── Message flakes ────────────────────────────────────────────────────────────
-// Extra flakes that settle into the greeting. When scattered they fall like any
-// other snow, and they are gone for good once they leave the bottom.
-class MessageFlake extends Snowflake {
+// An extra flake that falls once and is gone when it leaves the bottom.
+class PassingFlake extends Snowflake {
+  _recycle() {
+    if (this.y > this.h + this.size) this.gone = true;
+    else super._recycle();
+  }
+}
+
+// Extra flakes that settle into the greeting, and fall as snow when scattered.
+class MessageFlake extends PassingFlake {
   constructor(w, h, perlin, target) {
     super(w, h, perlin);
     this.depth = randRange(0.4, 0.9);
     this.alpha = randRange(0.88, 1);
     this.fall  = randRange(0.7, 1.15);
-    this.gone  = false;
     this.settle(target, randRange(0, REDUCED_MOTION ? 2 : 4));
     this.x = target.x + (REDUCED_MOTION ? 0 : randRange(-70, 70));
     this.y = target.y - (REDUCED_MOTION ? 0 : randRange(60, 260));
@@ -309,17 +323,16 @@ class MessageFlake extends Snowflake {
     this.y += this.vy * f;
     this.swayAmp += (0.5 - this.swayAmp) * Math.min(1, dt * 1.5);
   }
-
-  _recycle() {
-    if (this.y > this.h + this.size) this.gone = true;
-    else super._recycle();
-  }
 }
 
 // ─── Scene ─────────────────────────────────────────────────────────────────────
 const MAX_MESSAGE_FLAKES = 750; // on top of at most 500 falling flakes
 const FIRST_MESSAGE_S    = 15;  // after the card is opened
 const REFORM_PAUSE_S     = 6;   // after the last touch
+const PUFF_FLAKES        = 14;  // shaken loose by each tap
+const MAX_PUFF_FLAKES    = 140;
+const TAP_SLOP           = 12;  // px a press may wander and still be a tap
+const SHOOTING_NIGHTS    = [24, 25, 31]; // December
 
 class SnowScene {
   constructor(canvas, greeting) {
@@ -359,6 +372,13 @@ class SnowScene {
     this._formAt    = Infinity;
     this._touching  = false;
 
+    this._puffs      = [];
+    this._press      = null;
+    this._streak     = null;
+    this._nextStreak = 4;
+    this._lights     = new LightStrand(1, 1, REDUCED_MOTION);
+    this._bindLightControls();
+
     this.resize();
     this._bindPointer();
 
@@ -384,6 +404,39 @@ class SnowScene {
 
   open() {
     this._formAt = this._clock + FIRST_MESSAGE_S;
+    this._hint.classList.add('shown');
+    setTimeout(() => this._hint.classList.remove('shown'), 9000);
+  }
+
+  _bindLightControls() {
+    this._hint     = document.querySelector('#hint');
+    this._controls = document.querySelector('#controls');
+    document.querySelector('#light-color').addEventListener('click', e => {
+      const warm = this._lights.palette === 'multi';
+      this._lights.palette = warm ? 'warm' : 'multi';
+      e.currentTarget.textContent = warm ? 'Color lights' : 'Warm white';
+    });
+    document.querySelector('#light-clear').addEventListener('click', () => {
+      this._lights.clear();
+      this._controls.classList.remove('shown');
+    });
+  }
+
+  // A tap hangs a light and shakes a little snow loose.
+  _tap(x, y) {
+    this._lights.add(x, y, this._clock);
+    this._controls.classList.add('shown');
+    if (this._lights.anchors.length > 1) this._hint.classList.remove('shown');
+    const count = REDUCED_MOTION ? 4 : PUFF_FLAKES;
+    for (let i = 0; i < count && this._puffs.length < MAX_PUFF_FLAKES; i++) {
+      const f = new PassingFlake(this.w, this.h, this.perlin);
+      f.x = x + randRange(-8, 8);
+      f.y = y + randRange(-8, 8);
+      f.vx = randRange(-3, 3) * this.pace;
+      f.vy = randRange(-3.5, 1) * this.pace;
+      f.fadeIn = 1;
+      this._puffs.push(f);
+    }
   }
 
   _layoutLetters() {
@@ -439,12 +492,26 @@ class SnowScene {
     ctx.globalAlpha = 1;
   }
 
-  // Tap or swipe: break the message up and let it re-form after a pause.
-  _press(x, y) {
+  _pressStart(x, y) {
     this._touching = true;
+    this._press = { x, y, swiped: false };
+  }
+
+  // A swipe breaks the message up. It re-forms after a pause.
+  _pressMove(x, y) {
+    const p = this._press;
+    if (!p || p.swiped || Math.hypot(x - p.x, y - p.y) < TAP_SLOP) return;
+    p.swiped = true;
     if (!this._formed) return;
     this._scatterMessage(x, y);
     this._formAt = this._clock + REFORM_PAUSE_S;
+  }
+
+  _pressEnd(cancelled) {
+    const p = this._press;
+    this._touching = false;
+    this._press = null;
+    if (p && !p.swiped && !cancelled) this._tap(p.x, p.y);
   }
 
   _bindPointer() {
@@ -455,6 +522,7 @@ class SnowScene {
     };
     const place = (x, y) => { m.x = x; m.y = y; m.vx = 0; m.vy = 0; };
     const move = (x, y) => {
+      this._pressMove(x, y);
       if (m.x < -999) return place(x, y); // first contact has no velocity
       m.vx = m.vx * 0.5 + (x - m.x) * 0.5;
       m.vy = m.vy * 0.5 + (y - m.y) * 0.5;
@@ -462,25 +530,26 @@ class SnowScene {
     };
     const park = () => place(-9999, -9999);
 
-    const lift = () => { this._touching = false; };
-
     this.canvas.addEventListener('mousemove', e => move(...at(e)));
     this.canvas.addEventListener('mouseleave', park);
-    this.canvas.addEventListener('mousedown', e => this._press(...at(e)));
-    window.addEventListener('mouseup', lift);
-    window.addEventListener('blur', lift);
+    this.canvas.addEventListener('mousedown', e => { if (e.button === 0) this._pressStart(...at(e)); });
+    window.addEventListener('mouseup', () => this._pressEnd(false));
+    window.addEventListener('blur', () => this._pressEnd(true));
     this.canvas.addEventListener('touchstart', e => {
       const p = at(e.touches[0]);
       place(...p);
-      this._press(...p);
+      this._pressStart(...p);
     }, { passive: true });
     this.canvas.addEventListener('touchmove', e => {
       e.preventDefault();
       move(...at(e.touches[0]));
     }, { passive: false });
-    const end = () => { park(); lift(); };
-    this.canvas.addEventListener('touchend',    end);
-    this.canvas.addEventListener('touchcancel', end);
+    this.canvas.addEventListener('touchend', e => {
+      e.preventDefault(); // no follow-up mouse events, which would count the tap twice
+      park();
+      this._pressEnd(false);
+    }, { passive: false });
+    this.canvas.addEventListener('touchcancel', () => { park(); this._pressEnd(true); });
   }
 
   resize() {
@@ -498,7 +567,8 @@ class SnowScene {
     this._stars = generateStars(this.w, this.h, this.dpr);
     for (const f of this.flakes) f.resize(this.w, this.h);
     this._setFlakeCount();
-    for (const f of this._letters) f.resize(this.w, this.h);
+    for (const f of [...this._letters, ...this._puffs]) f.resize(this.w, this.h);
+    this._lights.resize(this.w, this.h);
     this._layout = null;
     if (this._formed) this._formMessage();
     this._refreshSky();
@@ -594,7 +664,7 @@ class SnowScene {
     const haloR = moonR * 3.8;
     const halo  = ctx.createRadialGradient(0, 0, moonR * 0.9, 0, 0, haloR);
     for (let i = 0; i <= 6; i++) {
-      halo.addColorStop(i / 6, `rgba(195,212,255,${settled(alpha * 0.14 * (1 - i / 6)).toFixed(3)})`);
+      halo.addColorStop(i / 6, `rgba(195,212,255,${(settled(alpha * 0.14 * (1 - i / 6)) * 0.4).toFixed(3)})`);
     }
     ctx.fillStyle = halo;
     ctx.beginPath();
@@ -646,6 +716,46 @@ class SnowScene {
     };
   }
 
+  // Shooting stars on the holiday nights, after dark. A night runs until 5 am.
+  _drawShootingStar(ctx, dt) {
+    if (REDUCED_MOTION) return;
+    if (!this._streak) {
+      if (this._clock < this._nextStreak) return;
+      this._nextStreak = this._clock + randRange(6, 14);
+      const night = new Date(skyDate().getTime() - 5 * 3600 * 1000);
+      if (night.getMonth() !== 11 || !SHOOTING_NIGHTS.includes(night.getDate())) return;
+      if (getNightness(this._skyColors) < 0.6) return;
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      const angle = randRange(0.25, 0.6);
+      this._streak = {
+        x: this.w * (dir > 0 ? randRange(0.05, 0.45) : randRange(0.55, 0.95)),
+        y: this.h * randRange(0.04, 0.24),
+        ux: Math.cos(angle) * dir, uy: Math.sin(angle),
+        reach: Math.max(260, Math.min(620, this.w * 0.6)),
+        age: 0, life: randRange(0.9, 1.3),
+      };
+    }
+    const s = this._streak;
+    s.age += dt;
+    const k = s.age / s.life;
+    if (k >= 1) { this._streak = null; return; }
+
+    const tail  = 110 * Math.sin(Math.PI * Math.min(1, k + 0.15));
+    const hx = s.x + s.ux * s.reach * k, hy = s.y + s.uy * s.reach * k;
+    const tx = hx - s.ux * tail,         ty = hy - s.uy * tail;
+    const alpha = Math.sin(Math.PI * k);
+    const grad  = ctx.createLinearGradient(hx, hy, tx, ty);
+    grad.addColorStop(0, `rgba(255,255,255,${alpha.toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(190,215,255,0)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth   = 2.2;
+    ctx.lineCap     = 'round';
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+  }
+
   loop(t) {
     if (this.lastT === null) this.lastT = t;
     const dt = Math.min(0.05, (t - this.lastT) / 1000);
@@ -667,14 +777,18 @@ class SnowScene {
     this._updateGust(dt);
     this._updateMessage(dt);
 
+    this._puffs = this._puffs.filter(f => !f.gone);
+
+    this._drawShootingStar(ctx, dt);
     this._drawFrost(ctx);
-    for (const group of [this.flakes, this._letters]) {
+    for (const group of [this.flakes, this._puffs, this._letters]) {
       for (const f of group) {
         f.update(dt, this._mouse, this._gust, this.pace);
         f.draw(ctx, this._sprites);
       }
     }
     ctx.globalAlpha = 1;
+    this._lights.draw(ctx, this._clock, getNightness(this._skyColors));
 
     this._rafId = requestAnimationFrame(nt => this.loop(nt));
   }
@@ -770,8 +884,18 @@ document.querySelector('#open-card').textContent = greeting.prompt;
 
 const scene = new SnowScene(document.querySelector('#c'), greeting);
 
-// The card waits for a tap. The whole overlay is a target, not just the button.
-intro.addEventListener('click', () => {
+// Welcome video. If media/welcome.mp4 is missing or will not play, the card
+// simply opens without it.
+const video = document.querySelector('#welcome-video');
+document.querySelector('#welcome').textContent = greeting.message;
+video.addEventListener('error', () => { video.hidden = true; });
+video.addEventListener('loadedmetadata', () => {
+  if (video.videoWidth) video.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+});
+video.src = 'media/welcome.mp4';
+
+document.querySelector('#open-card').addEventListener('click', () => {
+  video.pause();
   intro.classList.add('hidden');
   scene.open();
   document.querySelector('#greeting').textContent = `${greeting.message} ${greeting.signature}`;
