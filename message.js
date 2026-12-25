@@ -32,10 +32,10 @@ export function layoutMessage(text, w, h, maxPoints) {
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const { size, lines } = fitText(ctx, text, Math.min(w * 0.88, 1100), h * 0.46);
+  const { size, lines } = fitText(ctx, text, Math.min(w * 0.88, 1100), h * 0.45);
 
   const blockH = lines.length * size * LINE;
-  const top    = h * 0.43 - blockH / 2;
+  const top    = h * 0.41 - blockH / 2;
   ctx.font = FONT(size);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

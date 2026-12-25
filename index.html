@@ -4,9 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Happy Holidays</title>
-    <meta name="description" content="The sky where you are right now, with snow." />
-    <meta property="og:title" content="A holiday card for you" />
-    <meta property="og:description" content="The sky where you are right now, with snow." />
+    <meta name="description" content="Your sky, right now, with a little snow." />
+    <meta property="og:title" content="A Holiday Card for You" />
+    <meta property="og:description" content="Your sky, right now, with a little snow." />
     <style>
       html, body { margin: 0; height: 100%; background: #00020e; }
       canvas { width: 100%; height: 100%; display: block; touch-action: none; }
@@ -65,13 +65,13 @@
         background: #000;
       }
       #welcome-video[hidden] { display: none; }
-      #intro-card p {
-        margin: 0 0 0.85rem;
-        font-size: 0.92rem;
-        line-height: 1.75;
-        color: rgba(210, 228, 255, 0.78);
-        font-weight: 300;
+      #intro-card .credit {
+        margin: 1.2rem 0 0;
+        font-size: 0.72rem;
+        line-height: 1.5;
+        color: rgba(210, 228, 255, 0.62);
       }
+      #intro-card .credit a { color: inherit; }
       #open-card {
         appearance: none;
         min-height: 48px;
@@ -104,7 +104,7 @@
         pointer-events: none;
       }
       #signature.shown { opacity: 0.95; transition: opacity 2.5s ease 4s; }
-      #hint, #controls {
+      #controls {
         position: fixed;
         left: 0; right: 0;
         bottom: calc(1.4rem + env(safe-area-inset-bottom));
@@ -120,20 +120,58 @@
         pointer-events: none;
         transition: opacity 0.6s ease, visibility 0s 0.6s;
       }
-      #hint { bottom: calc(5.4rem + env(safe-area-inset-bottom)); }
-      #hint.shown, #controls.shown { opacity: 1; visibility: visible; transition: opacity 0.6s ease; }
-      #controls button {
+      #controls.shown { opacity: 1; visibility: visible; transition: opacity 0.6s ease; }
+      .pill {
         min-height: 44px;
         padding: 0 1.1rem;
         border: 1px solid rgba(255, 255, 255, 0.3);
         border-radius: 999px;
         background: rgba(0, 8, 32, 0.55);
         color: #fff;
-        font: inherit;
+        font: 400 0.95rem/1.4 system-ui, -apple-system, sans-serif;
         cursor: pointer;
       }
       #controls.shown button { pointer-events: auto; }
-      #controls button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+      #music-toggle {
+        position: fixed;
+        top: calc(0.9rem + env(safe-area-inset-top));
+        right: calc(0.9rem + env(safe-area-inset-right));
+        visibility: hidden;
+      }
+      #music-toggle.shown { visibility: visible; }
+
+      #sky-line {
+        position: fixed;
+        left: 1.5rem; right: 1.5rem;
+        top: 38%;
+        margin: 0;
+        text-align: center;
+        font: 400 1.2rem/1.5 system-ui, -apple-system, sans-serif;
+        color: #fff;
+        text-shadow: 0 1px 12px rgba(0, 10, 40, 0.75);
+        opacity: 0;
+        transition: opacity 1s ease;
+        pointer-events: none;
+      }
+      #sky-line strong { display: block; font-size: 1.7rem; font-weight: 500; line-height: 1.3; margin-bottom: 0.4rem; }
+      #sky-line.shown { opacity: 1; transition: opacity 1.2s ease 0.6s; }
+
+      #hints {
+        position: fixed;
+        left: 1rem; right: 1rem;
+        bottom: calc(5rem + env(safe-area-inset-bottom));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.35rem;
+        font: 500 1.2rem/1.4 system-ui, -apple-system, sans-serif;
+        color: #fff;
+        text-shadow: 0 1px 10px rgba(0, 10, 40, 0.8);
+        pointer-events: none;
+      }
+      #hints span { opacity: 0; visibility: hidden; transition: opacity 0.8s ease, visibility 0s 0.8s; }
+      #hints span.shown { opacity: 1; visibility: visible; transition: opacity 1.2s ease; }
+      .pill:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
       .sr-only {
         position: absolute;
         width: 1px; height: 1px;
@@ -152,16 +190,22 @@
       <div id="intro-card">
         <h1 id="welcome">Happy Holidays</h1>
         <video id="welcome-video" muted loop playsinline preload="auto" poster="media/welcome.jpg" aria-label="Photo booth pictures of a couple laughing and kissing in holiday outfits"></video>
-        <p>The sky where you are right now, with snow.</p>
-        <button id="open-card" type="button">tap to open your card</button>
+        <button id="open-card" type="button">Tap to Open Your Card</button>
+        <p class="credit">Music: “Dance of the Sugar Plum Fairy” by <a href="https://incompetech.com" target="_blank" rel="noopener">Kevin MacLeod</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a></p>
       </div>
     </div>
 
     <p id="signature" aria-hidden="true"></p>
-    <p id="hint">Tap to string lights. Swipe to stir the snow.</p>
+    <audio id="music" src="media/music.m4a" loop preload="auto"></audio>
+    <button id="music-toggle" class="pill" type="button">Pause Music</button>
+    <p id="sky-line" role="status"><strong></strong><span>This is your sky right now, with a little snow from us.</span></p>
+    <div id="hints" role="status">
+      <span id="hint-swipe">Swipe Away the Snow</span>
+      <span id="hint-tap">Tap to String Lights</span>
+    </div>
     <div id="controls" role="group" aria-label="Lights">
-      <button id="light-color" type="button">Warm white</button>
-      <button id="light-clear" type="button">Clear lights</button>
+      <button id="light-color" class="pill" type="button">Warm White</button>
+      <button id="light-clear" class="pill" type="button">Clear Lights</button>
     </div>
     <p id="greeting" class="sr-only" role="status"></p>
 

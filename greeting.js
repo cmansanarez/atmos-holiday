@@ -20,7 +20,7 @@ export function readGreeting(search) {
   const from   = cleanName(params.get('from')) || DEFAULT_FROM;
   return {
     message:   to ? `Happy Holidays, ${to}` : 'Happy Holidays',
-    signature: `— from ${from}`,
-    prompt:    to ? `${to}, tap to open your card` : 'tap to open your card',
+    signature: `From ${from}`,
+    prompt:    to ? `${to}, Tap to Open Your Card` : 'Tap to Open Your Card',
   };
 }

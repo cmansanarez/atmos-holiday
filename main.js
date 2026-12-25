@@ -327,7 +327,12 @@ class MessageFlake extends PassingFlake {
 
 // ─── Scene ─────────────────────────────────────────────────────────────────────
 const MAX_MESSAGE_FLAKES = 750; // on top of at most 500 falling flakes
-const FIRST_MESSAGE_S    = 8;   // after the card is opened
+// After the card is opened, one thing at a time: the sky line, then the
+// greeting, then the instructions. Lights and swipes wait for the instructions,
+// so nobody breaks up the greeting before they have read it.
+const SKY_LINE_S         = 5;
+const FIRST_MESSAGE_S    = 5.5;
+const INSTRUCTIONS_S     = 15;
 const REFORM_PAUSE_S     = 6;   // after the last touch
 const PUFF_FLAKES        = 14;  // shaken loose by each tap
 const MAX_PUFF_FLAKES    = 140;
@@ -371,6 +376,8 @@ class SnowScene {
     this._clock     = 0;
     this._formAt    = Infinity;
     this._touching  = false;
+    this._openedAt  = Infinity;
+    this._playing   = false; // true once lights and swipes are unlocked
 
     this._puffs      = [];
     this._press      = null;
@@ -404,17 +411,21 @@ class SnowScene {
 
   open() {
     this._formAt = this._clock + FIRST_MESSAGE_S;
-    this._hint.classList.add('shown');
-    setTimeout(() => this._hint.classList.remove('shown'), 9000);
+    this._openedAt = this._clock;
+    const time = skyDate().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    this._skyLine.querySelector('strong').textContent = `It’s ${time} where you are.`;
+    this._skyLine.classList.add('shown');
   }
 
   _bindLightControls() {
-    this._hint     = document.querySelector('#hint');
+    this._skyLine  = document.querySelector('#sky-line');
+    this._hintTap   = document.querySelector('#hint-tap');
+    this._hintSwipe = document.querySelector('#hint-swipe');
     this._controls = document.querySelector('#controls');
     document.querySelector('#light-color').addEventListener('click', e => {
       const warm = this._lights.palette === 'multi';
       this._lights.palette = warm ? 'warm' : 'multi';
-      e.currentTarget.textContent = warm ? 'Color lights' : 'Warm white';
+      e.currentTarget.textContent = warm ? 'Color Lights' : 'Warm White';
     });
     document.querySelector('#light-clear').addEventListener('click', () => {
       this._lights.clear();
@@ -422,11 +433,13 @@ class SnowScene {
     });
   }
 
-  // A tap hangs a light and shakes a little snow loose.
+  // A tap shakes a little snow loose and, once the instructions are up, hangs a light.
   _tap(x, y) {
-    this._lights.add(x, y, this._clock);
-    this._controls.classList.add('shown');
-    if (this._lights.anchors.length > 1) this._hint.classList.remove('shown');
+    if (this._playing) {
+      this._lights.add(x, y, this._clock);
+      this._controls.classList.add('shown');
+      if (this._lights.anchors.length > 1) this._hintTap.classList.remove('shown');
+    }
     const count = REDUCED_MOTION ? 4 : PUFF_FLAKES;
     for (let i = 0; i < count && this._puffs.length < MAX_PUFF_FLAKES; i++) {
       const f = new PassingFlake(this.w, this.h, this.perlin);
@@ -475,7 +488,14 @@ class SnowScene {
 
   _updateMessage(dt) {
     this._clock += dt;
-    if (this._touching) this._formAt = Math.max(this._formAt, this._clock + REFORM_PAUSE_S * 0.5);
+    const open = this._clock - this._openedAt;
+    if (open >= SKY_LINE_S) this._skyLine.classList.remove('shown');
+    if (!this._playing && open >= INSTRUCTIONS_S) {
+      this._playing = true;
+      this._hintTap.classList.add('shown');
+      this._hintSwipe.classList.add('shown');
+    }
+    if (this._playing && this._touching) this._formAt = Math.max(this._formAt, this._clock + REFORM_PAUSE_S * 0.5);
     if (!this._formed && this._clock >= this._formAt) this._formMessage();
     this._letters = this._letters.filter(f => !f.gone);
     // Frost builds slowly once flakes have landed and vanishes on a scatter.
@@ -502,6 +522,8 @@ class SnowScene {
     const p = this._press;
     if (!p || p.swiped || Math.hypot(x - p.x, y - p.y) < TAP_SLOP) return;
     p.swiped = true;
+    if (!this._playing) return;
+    this._hintSwipe.classList.remove('shown');
     if (!this._formed) return;
     this._scatterMessage(x, y);
     this._formAt = this._clock + REFORM_PAUSE_S;
@@ -900,9 +922,30 @@ const playVideo = () => video.play().catch(() => {});
 video.addEventListener('click', () => video.paused ? playVideo() : video.pause());
 if (!REDUCED_MOTION) playVideo();
 
+// Music starts with the tap that opens the card, since phones block it before then.
+const music       = document.querySelector('#music');
+const musicButton = document.querySelector('#music-toggle');
+let resumeMusic = false; // playing when the page was hidden
+const playMusic = () => music.play().catch(() => {});
+// The label follows what is really playing, so it stays right if a phone call
+// or the system stops the music.
+const labelMusic = () => { musicButton.textContent = music.paused ? 'Play Music' : 'Pause Music'; };
+music.volume = 0.7;
+music.addEventListener('play', labelMusic);
+music.addEventListener('pause', labelMusic);
+musicButton.addEventListener('click', () => music.paused ? playMusic() : music.pause());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    resumeMusic = !music.paused;
+    music.pause();
+  } else if (resumeMusic) playMusic();
+});
+
 document.querySelector('#open-card').addEventListener('click', () => {
   video.pause();
+  playMusic();
+  musicButton.classList.add('shown');
   intro.classList.add('hidden');
   scene.open();
-  document.querySelector('#greeting').textContent = `${greeting.message} ${greeting.signature}`;
+  document.querySelector('#greeting').textContent = `${greeting.message}. ${greeting.signature}.`;
 }, { once: true });
