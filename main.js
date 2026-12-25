@@ -70,9 +70,9 @@ function getMoonPosition(hour, w, h) {
 }
 
 // Lunar phase 0–1 (0 / 1 = new moon, 0.5 = full moon).
-// Reference new moon: 2000-01-06 UTC.
+// Reference new moon: 2000-01-06 18:14 UTC.
 function getMoonPhase(date) {
-  const REF_MS   = 946684800000;
+  const REF_MS   = 947182440000;
   const CYCLE_MS = 29.53059 * 86400 * 1000;
   return ((date.getTime() - REF_MS) % CYCLE_MS + CYCLE_MS) % CYCLE_MS / CYCLE_MS;
 }
@@ -438,7 +438,7 @@ class SnowScene {
 
     const phase   = this._moonPhase;
     const waxing  = phase < 0.5;
-    const litFrac = waxing ? phase * 2 : (1 - phase) * 2; // 0 = new, 1 = full
+    const lit     = -Math.cos(phase * Math.PI * 2); // -1 = new, 0 = quarter, 1 = full
 
     ctx.save();
     ctx.translate(mx, my);
@@ -464,13 +464,12 @@ class SnowScene {
     ctx.fillStyle = disc;
     ctx.fillRect(-moonR, -moonR, moonR * 2, moonR * 2);
 
-    // Shadow terminator: a half-circle closed by a curve whose bulge follows the
+    // Shadow: a half-circle closed by half an ellipse whose width follows the
     // phase, from full shadow (new) through straight (quarter) to none (full).
-    const tx = moonR * (1 - 2 * litFrac) * (waxing ? 1 : -1);
     const [sr, sg, sb] = sc.top;
     ctx.beginPath();
     ctx.arc(0, 0, moonR, -Math.PI / 2, Math.PI / 2, waxing); // shadow left when waxing
-    ctx.bezierCurveTo(tx, moonR * 0.55, tx, -moonR * 0.55, 0, -moonR);
+    ctx.ellipse(0, 0, moonR * Math.abs(lit), moonR, 0, Math.PI / 2, -Math.PI / 2, waxing !== (lit > 0));
     ctx.closePath();
     ctx.fillStyle = `rgba(${sr},${sg},${sb},${(alpha * 0.96).toFixed(3)})`;
     ctx.fill();
