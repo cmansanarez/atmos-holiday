@@ -1,5 +1,6 @@
 // main.js — Atmos Holiday
 
+// Evening times are set for a December sunset at 4:45 pm (the original used 6:42 pm).
 // ─── Sky palette ───────────────────────────────────────────────────────────────
 const SKY_KEYFRAMES = [
   { h:  0.0, top:[  0,  2, 14], mid:[  1,  4, 22], hor:[  2,  6, 32], glow:0,    glowC:[255,140, 60], cShadow:[ 20, 25, 55], cLight:[ 45, 55, 90], aMult:0.25 },
@@ -8,12 +9,12 @@ const SKY_KEYFRAMES = [
   { h:  6.5, top:[ 22, 58,135], mid:[215,115, 60], hor:[255,190, 80], glow:0.30, glowC:[255,225,120], cShadow:[205,145,105], cLight:[255,235,200], aMult:0.90 },
   { h:  7.5, top:[ 26, 88,168], mid:[132,198,248], hor:[255,218,168], glow:0.18, glowC:[255,242,185], cShadow:[200,218,242], cLight:[255,255,255], aMult:1.00 },
   { h: 10.0, top:[ 28,100,190], mid:[120,195,248], hor:[188,225,255], glow:0.12, glowC:[255,252,215], cShadow:[200,218,242], cLight:[255,255,255], aMult:1.00 },
-  { h: 16.0, top:[ 28,100,190], mid:[120,195,248], hor:[188,225,255], glow:0.12, glowC:[255,252,215], cShadow:[200,218,242], cLight:[255,255,255], aMult:1.00 },
-  { h: 17.5, top:[ 22, 68,158], mid:[168,132,195], hor:[255,188,128], glow:0.22, glowC:[255,200,100], cShadow:[205,165,145], cLight:[255,242,222], aMult:1.00 },
-  { h: 18.5, top:[ 15, 30, 98], mid:[188, 68, 68], hor:[255,148, 68], glow:0.34, glowC:[255,162, 62], cShadow:[205,125, 85], cLight:[255,205,165], aMult:0.90 },
-  { h: 19.5, top:[  8, 14, 55], mid:[ 65, 25, 75], hor:[128, 55, 85], glow:0,    glowC:[255,120, 80], cShadow:[ 95, 75,118], cLight:[162,132,175], aMult:0.55 },
-  { h: 20.5, top:[  3,  5, 32], mid:[ 10, 10, 44], hor:[ 20, 15, 54], glow:0,    glowC:[255,100, 60], cShadow:[ 45, 48, 88], cLight:[ 78, 82,132], aMult:0.30 },
-  { h: 21.5, top:[  0,  2, 14], mid:[  1,  4, 22], hor:[  2,  6, 32], glow:0,    glowC:[255,140, 60], cShadow:[ 20, 25, 55], cLight:[ 45, 55, 90], aMult:0.25 },
+  { h: 14.05, top:[ 28,100,190], mid:[120,195,248], hor:[188,225,255], glow:0.12, glowC:[255,252,215], cShadow:[200,218,242], cLight:[255,255,255], aMult:1.00 },
+  { h: 15.55, top:[ 22, 68,158], mid:[168,132,195], hor:[255,188,128], glow:0.22, glowC:[255,200,100], cShadow:[205,165,145], cLight:[255,242,222], aMult:1.00 },
+  { h: 16.55, top:[ 15, 30, 98], mid:[188, 68, 68], hor:[255,148, 68], glow:0.34, glowC:[255,162, 62], cShadow:[205,125, 85], cLight:[255,205,165], aMult:0.90 },
+  { h: 17.55, top:[  8, 14, 55], mid:[ 65, 25, 75], hor:[128, 55, 85], glow:0,    glowC:[255,120, 80], cShadow:[ 95, 75,118], cLight:[162,132,175], aMult:0.55 },
+  { h: 18.55, top:[  3,  5, 32], mid:[ 10, 10, 44], hor:[ 20, 15, 54], glow:0,    glowC:[255,100, 60], cShadow:[ 45, 48, 88], cLight:[ 78, 82,132], aMult:0.30 },
+  { h: 19.55, top:[  0,  2, 14], mid:[  1,  4, 22], hor:[  2,  6, 32], glow:0,    glowC:[255,140, 60], cShadow:[ 20, 25, 55], cLight:[ 45, 55, 90], aMult:0.25 },
   { h: 24.0, top:[  0,  2, 14], mid:[  1,  4, 22], hor:[  2,  6, 32], glow:0,    glowC:[255,140, 60], cShadow:[ 20, 25, 55], cLight:[ 45, 55, 90], aMult:0.25 },
 ];
 
@@ -41,7 +42,7 @@ function getSkyColors(date) {
 
 // Sun disc arcs east → west. Returns null below horizon.
 function getSunPosition(hour, w, h) {
-  const riseH = 6.3, setH = 18.7;
+  const riseH = 6.3, setH = 16.75;
   if (hour < riseH || hour > setH) return null;
   const t    = (hour - riseH) / (setH - riseH);
   const elev = Math.sin(t * Math.PI);
@@ -53,10 +54,10 @@ function getSunPosition(hour, w, h) {
   };
 }
 
-// Moon rises ~7 pm, sets ~7 am, arcing right → left (opposite the sun).
+// Moon rises ~5 pm, sets ~7 am, arcing right → left (opposite the sun).
 function getMoonPosition(hour, w, h) {
-  const riseH = 19.0, setH = 7.0;
-  const arcLen = 24 - riseH + setH; // 12 h arc
+  const riseH = 17.0, setH = 7.0;
+  const arcLen = 24 - riseH + setH; // 14 h arc
   let t;
   if      (hour >= riseH) t = (hour - riseH) / arcLen;
   else if (hour <= setH)  t = (24 - riseH + hour) / arcLen;
