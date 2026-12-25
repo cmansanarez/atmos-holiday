@@ -81,6 +81,20 @@
       #open-card:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 
       /* ── Greeting ───────────────────────────────────────────────────────── */
+      #signature {
+        position: fixed;
+        left: 1.5rem; right: 1.5rem;
+        margin: 0;
+        text-align: center;
+        font: 400 1.15rem/1.4 system-ui, -apple-system, sans-serif;
+        overflow-wrap: anywhere;
+        color: #fff;
+        text-shadow: 0 1px 10px rgba(0, 10, 40, 0.55);
+        opacity: 0;
+        transition: opacity 0.8s ease;
+        pointer-events: none;
+      }
+      #signature.shown { opacity: 0.95; transition: opacity 2.5s ease 4s; }
       .sr-only {
         position: absolute;
         width: 1px; height: 1px;
@@ -104,6 +118,7 @@
       </div>
     </div>
 
+    <p id="signature" aria-hidden="true"></p>
     <p id="greeting" class="sr-only" role="status"></p>
 
     <script type="module" src="./main.js"></script>
