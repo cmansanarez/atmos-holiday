@@ -1007,7 +1007,6 @@ function drawStars(ctx, stars, sky, t, perlin) {
 const greeting = readGreeting(location.search);
 const intro    = document.querySelector('#intro');
 document.title = greeting.message;
-document.querySelector('#open-card').textContent = greeting.prompt;
 
 const scene = new SnowScene(document.querySelector('#c'), greeting);
 

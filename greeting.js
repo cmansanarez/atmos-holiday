@@ -21,6 +21,5 @@ export function readGreeting(search) {
   return {
     message:   to ? `Happy Holidays, ${to}` : 'Happy Holidays',
     signature: `From ${from}`,
-    prompt:    to ? `${to}, Tap to Open Your Card` : 'Tap to Open Your Card',
   };
 }
