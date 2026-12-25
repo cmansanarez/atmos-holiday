@@ -338,6 +338,8 @@ const SIGNATURE_STAR_S   = 5.7; // after the greeting starts forming, once the n
 const REFORM_PAUSE_S     = 6;   // after the last touch
 const PUFF_FLAKES        = 14;  // shaken loose by each tap
 const MAX_PUFF_FLAKES    = 140;
+const SWEEP_PX           = 160; // cursor travel within SWEEP_MS that counts as a swipe
+const SWEEP_MS           = 250;
 const TAP_SLOP           = 12;  // px a press may wander and still be a tap
 const SHOOTING_NIGHTS    = [24, 25, 31]; // December
 
@@ -375,6 +377,8 @@ class SnowScene {
     this._layout    = null;
     this._formed    = false;
     this._frost     = 0; // 0-1, faint lettering behind the settled flakes
+    this._heldFor   = 0; // seconds since the greeting began forming
+    this._sweep     = { dist: 0, at: 0, x: 0, y: 0 };
     this._clock     = 0;
     this._formAt    = Infinity;
     this._touching  = false;
@@ -512,16 +516,20 @@ class SnowScene {
       text.selectNodeContents(this._signature);
       this._sigStar.start(text.getBoundingClientRect());
     }
-    // Frost builds slowly once flakes have landed and vanishes on a scatter.
-    this._frost = this._formed
-      ? Math.min(1, this._frost + dt / 6)
-      : Math.max(0, this._frost - dt / 0.4);
+    this._heldFor = this._formed ? this._heldFor + dt : 0;
+    this._frost   = this._formed ? this._frostLevel(this._heldFor) : Math.max(0, this._frost - dt / 0.3);
+  }
+
+  // The lettering behind the flakes comes up once they land, long enough to
+  // read, then melts back so the words are mostly snow.
+  _frostLevel(t) {
+    const ease = (from, to) => { const k = Math.max(0, Math.min(1, (t - from) / (to - from))); return k * k * (3 - 2 * k); };
+    return ease(3, 6) * (1 - 0.7 * ease(10, 17));
   }
 
   _drawFrost(ctx) {
-    const strength = Math.max(0, this._frost * 1.8 - 0.8);
-    if (strength <= 0 || !this._layout) return;
-    ctx.globalAlpha = strength * 0.34;
+    if (this._frost <= 0 || !this._layout) return;
+    ctx.globalAlpha = this._frost * 0.34;
     ctx.drawImage(this._layout.mask, 0, 0, this.w, this.h);
     ctx.globalAlpha = 1;
   }
@@ -536,6 +544,24 @@ class SnowScene {
     const p = this._press;
     if (!p || p.swiped || Math.hypot(x - p.x, y - p.y) < TAP_SLOP) return;
     p.swiped = true;
+    this._swipe(x, y);
+  }
+
+  // With a mouse, a quick sweep across the greeting counts as a swipe, no button
+  // needed. Slow movement does not, so aiming for a spot to hang lights is safe.
+  _hoverMove(x, y) {
+    const s = this._sweep, now = performance.now();
+    const inside = this._formed && this._layout
+      && y > this._layout.top - 20 && y < this._layout.bottom + 20;
+    if (!inside || now - s.at > SWEEP_MS) { s.dist = 0; s.at = now; }
+    else s.dist += Math.hypot(x - s.x, y - s.y);
+    s.x = x; s.y = y;
+    if (s.dist < SWEEP_PX) return;
+    s.dist = 0;
+    this._swipe(x, y);
+  }
+
+  _swipe(x, y) {
     if (!this._playing) return;
     this._hintSwipe.classList.remove('shown');
     if (!this._formed) return;
@@ -566,7 +592,10 @@ class SnowScene {
     };
     const park = () => place(-9999, -9999);
 
-    this.canvas.addEventListener('mousemove', e => move(...at(e)));
+    this.canvas.addEventListener('mousemove', e => {
+      move(...at(e));
+      if (!e.buttons) this._hoverMove(...at(e));
+    });
     this.canvas.addEventListener('mouseleave', park);
     this.canvas.addEventListener('mousedown', e => { if (e.button === 0) this._pressStart(...at(e)); });
     window.addEventListener('mouseup', () => this._pressEnd(false));

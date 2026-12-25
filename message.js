@@ -26,7 +26,7 @@ function fitText(ctx, text, maxW, maxH) {
 }
 
 // Returns up to maxPoints evenly spread points inside the letters, in random
-// order, plus their spacing, the bottom edge of the text block, and the lettering.
+// order, plus their spacing, the top and bottom of the text block, and the lettering.
 export function layoutMessage(text, w, h, maxPoints) {
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -56,7 +56,7 @@ export function layoutMessage(text, w, h, maxPoints) {
     gap *= 1.05;
     points = scatterPoints(inside, w, gap);
   }
-  return { points, gap, bottom: top + blockH, mask: canvas };
+  return { points, gap, top, bottom: top + blockH, mask: canvas };
 }
 
 // Keeps candidates that are at least `gap` from every point kept so far.
