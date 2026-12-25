@@ -2,7 +2,7 @@
 // Values are only ever shown through textContent or canvas text, never as HTML.
 
 const MAX_NAME     = 32;
-const DEFAULT_FROM = 'Cam';
+const DEFAULT_FROM = 'Cam, Tanner, Hemy & Honey';
 
 export function cleanName(raw) {
   const text = (raw || '')
