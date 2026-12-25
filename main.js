@@ -335,6 +335,11 @@ const MAX_MESSAGE_FLAKES = 750; // on top of at most 500 falling flakes
 const SKY_LINE_S         = 5;
 const FIRST_MESSAGE_S    = 5.5;
 const INSTRUCTIONS_S     = 15;
+// One closing line invites people back at another time of day: soon after they
+// have tried both lights and swiping, or eventually if they have not.
+const COME_BACK_AFTER_S  = 10;
+const COME_BACK_LATEST_S = 45;
+const COME_BACK_SHOWN_S  = 8;
 const SIGNATURE_STAR_S   = 5.7; // after the greeting starts forming, once the names show
 const REFORM_PAUSE_S     = 6;   // after the last touch
 const PUFF_FLAKES        = 14;  // shaken loose by each tap
@@ -385,6 +390,9 @@ class SnowScene {
     this._touching  = false;
     this._openedAt  = Infinity;
     this._playing   = false; // true once lights and swipes are unlocked
+    this._tried     = { lights: false, swipe: false };
+    this._comeBackAt = Infinity;
+    this._comeBack   = document.querySelector('#come-back');
 
     this._puffs      = [];
     this._sigStar    = new SignatureStar(REDUCED_MOTION);
@@ -423,6 +431,7 @@ class SnowScene {
   open() {
     this._formAt = this._clock + FIRST_MESSAGE_S;
     this._openedAt = this._clock;
+    this._comeBackAt = this._clock + COME_BACK_LATEST_S;
     const time = skyDate().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     this._skyLine.querySelector('strong').textContent = `It’s ${time} where you are.`;
     this._skyLine.classList.add('shown');
@@ -453,6 +462,7 @@ class SnowScene {
     if (this._playing) {
       this._lights.add(x, y, this._clock);
       this._controls.classList.add('shown');
+      this._markTried('lights');
       if (this._lights.anchors.length > 1) this._hintTap.classList.remove('shown');
     }
     const count = REDUCED_MOTION ? 4 : PUFF_FLAKES;
@@ -503,6 +513,34 @@ class SnowScene {
       f.vx += dx / dist * kick + randRange(-1, 1) * power;
       f.vy += dy / dist * kick + randRange(-1, 1) * power;
     }
+  }
+
+  _markTried(what) {
+    if (this._tried[what]) return;
+    this._tried[what] = true;
+    if (this._tried.lights && this._tried.swipe) {
+      this._comeBackAt = Math.min(this._comeBackAt, this._clock + COME_BACK_AFTER_S);
+    }
+  }
+
+  _updateComeBack() {
+    if (this._clock < this._comeBackAt) return;
+    if (this._comeBack.classList.contains('shown')) { // its time is up
+      this._comeBack.classList.remove('shown');
+      this._comeBackAt = Infinity;
+      return;
+    }
+    if (this._santa.active) return; // let him pass first
+    const { hour } = this._skyColors;
+    this._comeBack.textContent =
+      hour >= 6.3 && hour < 15   ? 'Come Back Tonight to See the Stars' :
+      hour >= 15  && hour < 17.5 ? 'Come Back After Dark to See the Stars' :
+                                   'Come Back in the Morning to See the Sun';
+    // It takes the place of any instruction they have not tried.
+    this._hintTap.classList.remove('shown');
+    this._hintSwipe.classList.remove('shown');
+    this._comeBack.classList.add('shown');
+    this._comeBackAt = this._clock + COME_BACK_SHOWN_S;
   }
 
   _updateMessage(dt) {
@@ -576,6 +614,7 @@ class SnowScene {
 
   _swipe(x, y) {
     if (!this._playing) return;
+    this._markTried('swipe');
     this._hintSwipe.classList.remove('shown');
     if (!this._formed) return;
     this._scatterMessage(x, y);
@@ -860,6 +899,7 @@ class SnowScene {
     this._mouse.vy *= drag;
     this._updateGust(dt);
     this._updateMessage(dt);
+    this._updateComeBack();
 
     this._puffs = this._puffs.filter(f => !f.gone);
 
