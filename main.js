@@ -327,7 +327,7 @@ class MessageFlake extends PassingFlake {
 
 // ─── Scene ─────────────────────────────────────────────────────────────────────
 const MAX_MESSAGE_FLAKES = 750; // on top of at most 500 falling flakes
-const FIRST_MESSAGE_S    = 15;  // after the card is opened
+const FIRST_MESSAGE_S    = 8;   // after the card is opened
 const REFORM_PAUSE_S     = 6;   // after the last touch
 const PUFF_FLAKES        = 14;  // shaken loose by each tap
 const MAX_PUFF_FLAKES    = 140;
