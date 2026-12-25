@@ -1,4 +1,5 @@
 // main.js — Atmos Holiday
+import { readGreeting } from './greeting.js';
 
 // Evening times are set for a December sunset at 4:45 pm (the original used 6:42 pm).
 // ─── Sky palette ───────────────────────────────────────────────────────────────
@@ -612,4 +613,15 @@ function drawStars(ctx, stars, sky, t, perlin) {
 }
 
 // ─── Boot ──────────────────────────────────────────────────────────────────────
+const greeting = readGreeting(location.search);
+const intro    = document.querySelector('#intro');
+document.title = greeting.message;
+document.querySelector('#open-card').textContent = greeting.prompt;
+
 new SnowScene(document.querySelector('#c'));
+
+// The card waits for a tap. The whole overlay is a target, not just the button.
+intro.addEventListener('click', () => {
+  intro.classList.add('hidden');
+  document.querySelector('#greeting').textContent = `${greeting.message} ${greeting.signature}`;
+}, { once: true });

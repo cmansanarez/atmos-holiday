@@ -1,9 +1,12 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Atmos Holiday</title>
+    <title>Happy Holidays</title>
+    <meta name="description" content="The sky where you are right now, with snow." />
+    <meta property="og:title" content="A holiday card for you" />
+    <meta property="og:description" content="The sky where you are right now, with snow." />
     <style>
       html, body { margin: 0; height: 100%; background: #00020e; }
       canvas { width: 100%; height: 100%; display: block; touch-action: none; }
@@ -17,11 +20,12 @@
         justify-content: center;
         z-index: 10;
         opacity: 1;
-        transition: opacity 1.4s ease;
-        pointer-events: auto;
+        transition: opacity 1.4s ease, visibility 0s 1.4s;
+        cursor: pointer;
       }
       #intro.hidden {
         opacity: 0;
+        visibility: hidden;
         pointer-events: none;
       }
       #intro-card {
@@ -59,34 +63,48 @@
         color: rgba(180, 205, 245, 0.52);
         line-height: 1.6;
       }
-      #intro-card .cta {
-        display: block;
-        font-size: 0.65rem;
-        letter-spacing: 0.22em;
-        text-transform: uppercase;
-        color: rgba(255, 255, 255, 0.22);
+      #open-card {
+        appearance: none;
+        min-height: 48px;
+        max-width: 100%;
+        padding: 0.8rem 1.4rem;
+        border: 1px solid rgba(200, 222, 255, 0.28);
+        border-radius: 999px;
+        background: rgba(200, 222, 255, 0.08);
+        color: rgba(235, 243, 255, 0.95);
+        font: inherit;
+        font-size: 0.95rem;
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+        cursor: pointer;
       }
+      #open-card:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+      /* ── Greeting ───────────────────────────────────────────────────────── */
+      .sr-only {
+        position: absolute;
+        width: 1px; height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+    </style>
     </style>
   </head>
   <body>
     <canvas id="c"></canvas>
 
-    <div id="intro" onclick="dismissIntro()">
+    <div id="intro">
       <div id="intro-card">
         <h1>Atmos Holiday</h1>
-        <p>The sky reflects your real local time — colors, sun position, and stars are all synced to your clock.</p>
-        <p>Snow drifts on simulated wind, shifting in hue as daylight changes.</p>
-        <p class="hint">Move your cursor or drag on mobile to stir the snow.</p>
-        <span class="cta">click anywhere to begin</span>
+        <p>The sky where you are right now, with snow.</p>
+        <p class="hint">Drag to stir the snow, then let it settle.</p>
+        <button id="open-card" type="button">tap to open your card</button>
       </div>
     </div>
 
-    <script>
-      function dismissIntro() {
-        document.getElementById('intro').classList.add('hidden');
-      }
-      setTimeout(dismissIntro, 6000);
-    </script>
+    <p id="greeting" class="sr-only" role="status"></p>
 
     <script type="module" src="./main.js"></script>
   </body>
